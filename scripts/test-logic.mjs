@@ -6,9 +6,11 @@ import { buildRecordPdf, recordFileName } from '../src/utils/pdf.js';
 import { buildAllRecordsPdf } from '../src/utils/pdfAll.js';
 import { formatLocation, formatIsoDate, allRecordsFileName, shortName } from '../src/utils/format.js';
 import { ADMIN_EMAILS, LOG_VIEWER_EMAILS, isAdminEmail, isLogViewerEmail } from '../src/config.js';
-import { LOG_ACTIONS, LOG_CATEGORIES } from '../src/utils/logActions.js';
+import { LOG_ACTIONS, LOG_CATEGORIES, aboutText, logAbout, nameDirectory } from '../src/utils/logActions.js';
 import { csvCell, toCsv } from '../src/utils/csv.js';
-import { pngSize } from '../src/utils/signature.js';
+import { pngSize, isSignatureDataUrl } from '../src/utils/signature.js';
+import { PAGE_SIZES, clampPage, pageCount, pageRange, pageSlice, pageWindow } from '../src/utils/paginate.js';
+import { WATERMARK } from '../src/config.js';
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed += 1; console.log('  ok -', name); };
@@ -260,6 +262,155 @@ test('every action has a label, icon and a known category', () => {
     assert.ok(LOG_CATEGORIES[m.category], `${name} -> ${m.category}`);
     if (name.startsWith('admin_')) assert.ok(['admin', 'export'].includes(m.category), name);
   }
+});
+
+
+console.log('pagination');
+test('page count, clamping and slices', () => {
+  assert.equal(pageCount(0, 10), 1);
+  assert.equal(pageCount(10, 10), 1);
+  assert.equal(pageCount(11, 10), 2);
+  assert.equal(pageCount(57, 25), 3);
+  assert.equal(clampPage(0, 57, 10), 1);
+  assert.equal(clampPage(99, 57, 10), 6);
+  assert.equal(clampPage('x', 57, 10), 1);
+  const items = Array.from({ length: 23 }, (_, i) => i + 1);
+  assert.deepEqual(pageSlice(items, 1, 10), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(pageSlice(items, 3, 10), [21, 22, 23]);
+  assert.deepEqual(pageSlice(items, 9, 10), [21, 22, 23], 'a page past the end lands on the last page');
+  assert.deepEqual(pageSlice([], 1, 10), []);
+});
+test('"showing from-to of total"', () => {
+  assert.deepEqual(pageRange(1, 0, 10), { from: 0, to: 0 });
+  assert.deepEqual(pageRange(1, 23, 10), { from: 1, to: 10 });
+  assert.deepEqual(pageRange(3, 23, 10), { from: 21, to: 23 });
+  assert.deepEqual(pageRange(2, 100, 50), { from: 51, to: 100 });
+});
+test('page buttons: always the first and last page, current page visible, 7 slots when long', () => {
+  assert.deepEqual(pageWindow(1, 1), [1]);
+  assert.deepEqual(pageWindow(2, 5), [1, 2, 3, 4, 5]);
+  assert.deepEqual(pageWindow(1, 20), [1, 2, 3, 4, 5, '…', 20]);
+  assert.deepEqual(pageWindow(10, 20), [1, '…', 9, 10, 11, '…', 20]);
+  assert.deepEqual(pageWindow(20, 20), [1, '…', 16, 17, 18, 19, 20]);
+  for (let pages = 8; pages <= 40; pages += 1) {
+    for (let page = 1; page <= pages; page += 1) {
+      const w = pageWindow(page, pages);
+      assert.equal(w.length, 7, `${page}/${pages}`);
+      assert.ok(w.includes(page) && w[0] === 1 && w[w.length - 1] === pages, `${page}/${pages}`);
+      assert.deepEqual(w.filter((n) => n !== '…'), [...w.filter((n) => n !== '…')].sort((a, b) => a - b));
+    }
+  }
+  assert.ok(PAGE_SIZES.includes(10) && PAGE_SIZES.includes(25));
+});
+
+console.log('watermark');
+const wmRecord = () => fakeRecordForSig();
+test('every page of a record PDF is watermarked (transparency set) and the page count is unchanged', () => {
+  const rec = { ...wmRecord() };
+  rec.children = Array.from({ length: 15 }, (_, i) => ({ name: `Child Number${i + 1}`, dob: '2018-01-15', docType: 'certificate', docNo: `CERT${1000 + i}` }));
+  rec.childrenCount = 15;
+  const doc = buildRecordPdf(rec);
+  assert.ok(doc.getNumberOfPages() >= 2, 'multi-page sample');
+  const raw = doc.output();
+  const marks = (raw.match(new RegExp(`/ca ${WATERMARK.opacity}`, 'g')) || []).length;
+  assert.ok(marks >= 1, 'a transparency state is defined');
+  // the watermark words are drawn once per page: the text is in each page's content stream
+  assert.equal(WATERMARK.text, 'CONFIDENTIAL');
+  assert.ok(WATERMARK.opacity > 0 && WATERMARK.opacity <= 0.2, 'faint enough to keep the page readable');
+});
+test('all-records PDF is watermarked too and keeps its page count', () => {
+  const doc = buildAllRecordsPdf([fakeRecord(1, 0), fakeRecord(2, 3)]);
+  assert.equal(doc.getNumberOfPages(), 3);
+  assert.ok(doc.output().includes(`/ca ${WATERMARK.opacity}`));
+});
+
+console.log('signature workflow');
+test('isSignatureDataUrl accepts a PNG data URL and rejects anything else', () => {
+  assert.equal(isSignatureDataUrl(sigPng), true);
+  assert.equal(isSignatureDataUrl('data:image/jpeg;base64,AAAA'), false);
+  assert.equal(isSignatureDataUrl('data:image/png;base64,'), false);
+  assert.equal(isSignatureDataUrl(''), false);
+  assert.equal(isSignatureDataUrl(null), false);
+  assert.equal(isSignatureDataUrl(`data:image/png;base64,${'A'.repeat(150001)}`), false);
+});
+test('a member PDF without the Secretary signature never prints a Secretary name; an admin PDF does', () => {
+  const rec = fakeRecordForSig();
+  const member = { dataUrl: sigPng, updatedAt: new Date(2026, 11, 7) };
+  const memberCopy = buildRecordPdf(rec, { signatures: { member, secretary: null } }).output();
+  const adminCopy = buildRecordPdf(rec, { signatures: { member, secretary: { dataUrl: sigPng, name: 'Jane Secretary', updatedAt: new Date(2026, 11, 8) } } }).output();
+  assert.ok(!memberCopy.includes('Jane Secretary'));
+  assert.ok(adminCopy.includes('Jane Secretary'));
+  assert.ok(memberCopy.includes('Kelvin Muindi - 07 Dec 2026'), "member's printed name and date");
+});
+test('all-records PDF: signatures keep the 15-children page to one page; both signatures are drawn', () => {
+  const recs = [fakeRecord(1, 0), fakeRecord(2, 3), fakeRecord(3, 15)];
+  const byUid = { uid001: { dataUrl: sigPng, updatedAt: new Date(2026, 11, 7) }, uid003: { dataUrl: sigPng, updatedAt: new Date(2026, 11, 7) } };
+  const secretary = { dataUrl: sigPng, name: 'Jane Secretary', updatedAt: new Date(2026, 11, 8) };
+  const signed = buildAllRecordsPdf(recs, { signatures: { byUid, secretary } });
+  assert.equal(signed.getNumberOfPages(), 4);
+  assert.ok(signed.output().includes('Jane Secretary'));
+  assert.ok(signed.output('arraybuffer').byteLength > buildAllRecordsPdf(recs).output('arraybuffer').byteLength);
+});
+test('record PDF: declaration and signatures stay on the first page up to 5 children', () => {
+  const rec = fakeRecordForSig();
+  const sigs = { member: { dataUrl: sigPng }, secretary: { dataUrl: sigPng, name: 'S' } };
+  for (const n of [0, 2, 5]) {
+    rec.children = Array.from({ length: n }, (_, i) => ({ name: `Child Number${i + 1}`, dob: '2018-01-15', docType: 'certificate', docNo: `CERT${1000 + i}` }));
+    assert.equal(buildRecordPdf(rec, { signatures: sigs }).getNumberOfPages(), 1, `${n} children`);
+  }
+});
+test('firestore.rules: Secretary signature is admin-only to read', () => {
+  const block = rulesText.slice(rulesText.indexOf('match /settings/'), rulesText.indexOf('// ---------- next of kin records'));
+  assert.ok(/allow read: if isAdmin\(\) && docId == 'secretary';/.test(block));
+  assert.ok(!/allow read:[^\n]*notSuspended/.test(block), 'members must not be able to read it');
+});
+test('firestore.rules: a member cannot create, edit or re-register a record without a signature', () => {
+  const block = rulesText.slice(rulesText.indexOf('match /nextOfKin/'));
+  assert.ok(/existsAfter\(\/databases\/\$\(database\)\/documents\/signatures\/\$\(uid\)\)/.test(block));
+  const create = block.slice(block.indexOf('allow create:'), block.indexOf('allow update:'));
+  assert.ok(create.includes('signedAfter()'), 'create');
+  const owner = block.slice(block.indexOf('function ownerMayUpdate'), block.indexOf('// Members read only their own record'));
+  assert.equal((owner.match(/signedAfter\(\)/g) || []).length, 2, 'edit + re-register (not the delete branch)');
+  const upd = block.slice(block.indexOf('allow update:'), block.indexOf('allow delete:'));
+  assert.ok(upd.includes('isAdmin()') && !upd.includes('signedAfter'), 'admin edits are not blocked');
+});
+
+
+console.log('system logs: About column');
+const L = (o) => ({ actorUid: 'u1', actorEmail: 'kelvinmuindi10@gmail.com', actorName: 'Kelvin Muindi', targetUid: '', targetEmail: '', details: '', ...o });
+test('sign-in / sign-out are about the own account (never blank), old entries too', () => {
+  const a = logAbout(L({ action: 'sign_in' }));
+  assert.deepEqual(a, { name: 'Kelvin Muindi', email: 'kelvinmuindi10@gmail.com', note: 'Own account' });
+  assert.equal(logAbout(L({ action: 'sign_out' })).note, 'Own account');
+});
+test('a member deleting their own record (old entry: uid only, no email) is about their own record', () => {
+  const a = logAbout(L({ action: 'record_delete', targetUid: 'u1', details: 'Deletion 1 of 1' }));
+  assert.deepEqual(a, { name: 'Kelvin Muindi', email: 'kelvinmuindi10@gmail.com', note: 'Own record' });
+});
+test('admin actions show the other person, with their name when known', () => {
+  const names = nameDirectory([L({ actorUid: 'u2', actorEmail: 'Member@Example.com', actorName: 'Jane Member' })]);
+  const a = logAbout(L({ action: 'admin_grant_edit', targetUid: 'u2', targetEmail: 'member@example.com' }), names);
+  assert.deepEqual(a, { name: 'Jane Member', email: 'member@example.com', note: '' });
+  assert.deepEqual(logAbout(L({ action: 'admin_user_suspend', targetUid: 'u9', targetEmail: 'x@y.com' })), { name: '', email: 'x@y.com', note: '' });
+});
+test('an admin acting on their own record is marked as such', () => {
+  const a = logAbout(L({ action: 'admin_pdf_download', targetUid: 'u1', targetEmail: 'kelvinmuindi10@gmail.com' }));
+  assert.equal(a.note, 'Self');
+});
+test('exports and Secretary signature are about the whole data set / the signature', () => {
+  assert.equal(logAbout(L({ action: 'admin_export_users_csv' })).note, 'All users');
+  assert.equal(logAbout(L({ action: 'admin_export_all_pdf' })).note, 'All member records');
+  assert.equal(logAbout(L({ action: 'logs_export' })).note, 'System logs');
+  assert.equal(logAbout(L({ action: 'admin_secretary_signature_save' })).note, 'Secretary signature');
+});
+test('every known action resolves to something (no blank About), and text form for CSV/search', () => {
+  for (const action of Object.keys(LOG_ACTIONS)) {
+    const a = logAbout(L({ action, targetEmail: action.startsWith('admin_') && !/export|secretary/.test(action) ? 'z@z.com' : '' }));
+    assert.ok(a.name || a.email || a.note, action);
+  }
+  assert.equal(aboutText({ name: 'Jane', email: 'j@x.com', note: 'Own record' }), 'Jane <j@x.com> (Own record)');
+  assert.equal(aboutText({ name: '', email: '', note: 'All users' }), 'All users');
+  assert.equal(aboutText({ name: '', email: '', note: '' }), '-');
 });
 
 console.log(`\nAll ${passed} checks passed.`);

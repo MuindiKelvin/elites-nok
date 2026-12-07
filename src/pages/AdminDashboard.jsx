@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Badge, Button, ButtonGroup, Card, Col, Form, InputGroup, Modal, Row, Spinner, Table } from 'react-bootstrap';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -10,6 +10,8 @@ import { MEMBER_CAP } from '../config';
 import PdfPreviewModal from '../components/PdfPreviewModal';
 import AllRecordsPdf from '../components/AllRecordsPdf';
 import SignatureCard from '../components/SignatureCard';
+import Pager from '../components/Pager';
+import { usePagination } from '../hooks/usePagination';
 import { useAuth } from '../context/AuthContext';
 import { deleteSecretarySignature, getSecretarySignature, saveSecretarySignature } from '../services/signatures';
 
@@ -64,6 +66,9 @@ export default function AdminDashboard() {
     return sorted.filter((r) => `${memberName(r)} ${r.ownerEmail} ${r.member?.idNumber || ''}`.toLowerCase().includes(q));
   }, [sorted, query]);
 
+  const listRef = useRef(null);
+  const pager = usePagination(filtered, { initialSize: 10, resetKey: query });
+
   const active = (records || []).filter((r) => r.status === 'active');
   const stats = {
     total: records?.length || 0,
@@ -110,7 +115,7 @@ export default function AdminDashboard() {
           <SignatureCard
             icon="bi-patch-check"
             title="Secretary signature"
-            help="Printed on the “Secretary signature” line of every member’s PDF, with the name and date. Any admin can create or replace it; members cannot change it."
+            help="Attached to the “Secretary signature” line of the PDFs that admins preview or download (one member or all records), with the name and date. Only admins can create, replace or even see it: members sign their own record on the form, and their own PDF keeps the Secretary line blank."
             nameLabel="Secretary’s full name (printed under the signature)"
             showName
             defaultName={user.displayName || ''}
@@ -122,7 +127,7 @@ export default function AdminDashboard() {
         </Col>
       </Row>
 
-      <Card>
+      <Card ref={listRef}>
         <Card.Header>
           <InputGroup>
             <InputGroup.Text><i className="bi bi-search" /></InputGroup.Text>
@@ -141,7 +146,7 @@ export default function AdminDashboard() {
               {filtered.length === 0 && (
                 <tr><td colSpan={7} className="text-center text-muted py-4">{records.length ? 'No records match your search.' : 'No one has registered yet.'}</td></tr>
               )}
-              {filtered.map((r) => {
+              {pager.pageItems.map((r) => {
                 const isActive = r.status === 'active';
                 const busy = busyId === r.id;
                 return (
@@ -159,7 +164,7 @@ export default function AdminDashboard() {
                       <ButtonGroup size="sm" className="me-2">
                         <Button variant="outline-primary" title="Preview PDF" disabled={!isActive} onClick={() => setPreview(r)}><i className="bi bi-eye" /></Button>
                         <Button variant="outline-primary" title="Download PDF" disabled={!isActive || busy}
-                          onClick={() => act(r.id, () => downloadRecordPdf(r))}><i className="bi bi-download" /></Button>
+                          onClick={() => act(r.id, () => downloadRecordPdf(r, { admin: true }))}><i className="bi bi-download" /></Button>
                         <Link title="Edit record" to={`/admin/records/${r.id}/edit`} className={`btn btn-outline-primary${isActive ? '' : ' disabled'}`}
                           aria-disabled={!isActive} tabIndex={isActive ? undefined : -1}><i className="bi bi-pencil-square" /></Link>
                       </ButtonGroup>
@@ -179,9 +184,10 @@ export default function AdminDashboard() {
             </tbody>
           </Table>
         </div>
+        <Pager {...pager} noun={filtered.length === 1 ? 'record' : 'records'} scrollRef={listRef} />
       </Card>
 
-      <PdfPreviewModal show={!!preview} record={preview} onHide={() => setPreview(null)} />
+      <PdfPreviewModal show={!!preview} record={preview} onHide={() => setPreview(null)} admin />
 
       <Modal show={!!toDelete} onHide={() => setToDelete(null)} centered>
         <Modal.Header closeButton><Modal.Title className="h5">Delete permanently?</Modal.Title></Modal.Header>

@@ -1,6 +1,7 @@
 {
   "hosting": {
     "public": "dist",
+    "hosting": "elites-nok",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
     "rewrites": [{ "source": "**", "destination": "/index.html" }]
   },

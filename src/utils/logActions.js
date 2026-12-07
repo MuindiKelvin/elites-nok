@@ -49,3 +49,45 @@ export const LOG_ACTIONS = {
 
 export const logActionMeta = (action) =>
   LOG_ACTIONS[action] || { category: 'auth', label: action || 'Unknown', icon: 'bi-question-circle', variant: 'secondary' };
+
+// What an entry is about when it has no other person as its target (the "About" column).
+// Self actions are about the signed-in person's own account / record; exports are about the whole data set.
+const ABOUT_SCOPE = {
+  account_created: 'Own account', sign_in: 'Own account', sign_out: 'Own account', idle_signout: 'Own account',
+  record_create: 'Own record', record_reregister: 'Own record', record_edit: 'Own record', record_delete: 'Own record',
+  signature_save: 'Own signature', signature_remove: 'Own signature', pdf_download: 'Own record',
+  admin_secretary_signature_save: 'Secretary signature', admin_secretary_signature_remove: 'Secretary signature',
+  admin_export_all_pdf: 'All member records', admin_export_users_csv: 'All users', logs_export: 'System logs',
+};
+
+/**
+ * Who or what a log entry is about, never blank for a known event:
+ *  - another person (admin actions): their name (when they appear in `names`, a lowercase email -> name map) and email;
+ *  - the person themselves (sign-in, own record, own PDF ...): their own name and email, marked "Own account" / "Own record";
+ *  - the whole data set (exports): a plain label such as "All users".
+ * Works for old entries too: a self action is recognised by targetUid === actorUid even when no target email was stored.
+ * @returns {{name: string, email: string, note: string}}
+ */
+export function logAbout(log, names = {}) {
+  const actorEmail = String(log.actorEmail || '').toLowerCase();
+  const targetEmail = String(log.targetEmail || '').toLowerCase();
+  const scope = ABOUT_SCOPE[log.action] || '';
+  const self = (targetEmail && targetEmail === actorEmail) || (!targetEmail && log.targetUid && log.targetUid === log.actorUid);
+  if (self) return { name: log.actorName || '', email: log.actorEmail || '', note: scope || 'Self' };
+  if (targetEmail) return { name: names[targetEmail] || '', email: targetEmail, note: '' };
+  if (!log.targetUid && scope.startsWith('Own')) return { name: log.actorName || '', email: log.actorEmail || '', note: scope };
+  return { name: '', email: '', note: scope };
+}
+
+/** lowercase email -> display name, built from the people who appear as actors in the loaded entries. */
+export function nameDirectory(logs) {
+  const map = {};
+  logs.forEach((l) => { if (l.actorEmail && l.actorName) map[String(l.actorEmail).toLowerCase()] = l.actorName; });
+  return map;
+}
+
+/** One-line text version for search and CSV: "Name <email> (note)". */
+export function aboutText(about) {
+  if (!about.name && !about.email) return about.note || '-';
+  return [about.name, about.email && (about.name ? `<${about.email}>` : about.email), about.note && `(${about.note})`].filter(Boolean).join(' ') || '-';
+}

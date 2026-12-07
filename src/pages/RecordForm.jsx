@@ -3,12 +3,14 @@ import { Alert, Button, Card, Col, Form, Row, Spinner } from 'react-bootstrap';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { friendlyError, getRecord, saveRecord } from '../services/records';
+import { getMemberSignature } from '../services/signatures';
 import { buildPayload, emptyChild, emptyForm, recordToForm, validateForm } from '../utils/validators';
 import { memberName } from '../utils/format';
 import { MAX_CHILDREN } from '../config';
 import { PageSpinner } from '../components/Guards';
 import { SelectField, TextField } from '../components/Fields';
 import LocationFields from '../components/LocationFields';
+import SignatureField from '../components/SignatureField';
 
 function setIn(obj, path, value) {
   const next = structuredClone(obj);
@@ -34,6 +36,9 @@ export default function RecordForm({ admin = false }) {
   const [form, setForm] = useState(emptyForm());
   const [errors, setErrors] = useState({});
   const [confirmed, setConfirmed] = useState(false);
+  // The member signs on this page. undefined = still loading the saved signature, null = none yet,
+  // otherwise { dataUrl, method, updatedAt, changed }. Stored together with the record when the form is saved.
+  const [sig, setSig] = useState(undefined);
   const [saving, setSaving] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -42,8 +47,10 @@ export default function RecordForm({ admin = false }) {
     let cancelled = false;
     (async () => {
       try {
-        const r = await getRecord(targetUid);
+        // The saved signature is optional to read: if it cannot be read the member simply signs again.
+        const [r, saved] = await Promise.all([getRecord(targetUid), getMemberSignature(targetUid).catch(() => null)]);
         if (cancelled) return;
+        setSig(saved?.dataUrl ? { dataUrl: saved.dataUrl, method: saved.method, updatedAt: saved.updatedAt, changed: false } : null);
         if (admin && (!r || r.status !== 'active')) {
           setLoadError('This record does not exist or has been deleted by the member.');
         }
@@ -101,6 +108,7 @@ export default function RecordForm({ admin = false }) {
     e.preventDefault();
     setSubmitError('');
     const found = validateForm(form);
+    if (!admin && !sig?.dataUrl) found.signature = 'Please sign your record before saving.';
     if (!confirmed) found.confirm = 'Please confirm the details are correct.';
     setErrors(found);
     if (Object.keys(found).length) {
@@ -118,6 +126,7 @@ export default function RecordForm({ admin = false }) {
         ownerEmail: record?.ownerEmail || user.email,
         payload: buildPayload(form),
         asAdmin: admin,
+        signature: admin ? null : sig, // an admin cannot sign for a member; members must sign
       });
       navigate(backTo, { state: { flash: isEdit ? 'Changes saved.' : 'Next of kin registered.' } });
     } catch (e2) {
@@ -174,7 +183,10 @@ export default function RecordForm({ admin = false }) {
         <h1 className="h3 mt-1">
           {admin ? `Edit record: ${memberName(record)}` : isEdit ? 'Edit next of kin' : 'Register next of kin'}
         </h1>
-        <p className="text-muted mb-0">Fields marked <span className="text-danger">*</span> are required.</p>
+        <p className="text-muted mb-0">
+          Fields marked <span className="text-danger">*</span> are required.
+          {!admin && ' You sign your record at the bottom of this page.'}
+        </p>
       </div>
 
       {admin && <Alert variant="info"><i className="bi bi-shield-check me-2" />Admin edit: this does not use any of the member’s edits.</Alert>}
@@ -248,6 +260,14 @@ export default function RecordForm({ admin = false }) {
           </div>
         </Card.Body>
       </Card>
+
+      <SignatureField
+        value={sig}
+        readOnly={admin}
+        memberName={form.member.fullName.trim()}
+        error={err('signature')}
+        onChange={(next) => { setSig(next); clearErrors((k) => k === 'signature'); }}
+      />
 
       <Form.Check id="confirm" className="mb-3" type="checkbox" isInvalid={!!err('confirm')} feedback={err('confirm')} feedbackType="invalid"
         label="I confirm the details above are true and correct." checked={confirmed}

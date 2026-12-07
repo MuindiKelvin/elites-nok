@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Badge, Button, ButtonGroup, Card, Col, Form, InputGroup, Modal, Row, Spinner, Table } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -13,6 +13,8 @@ import Avatar from '../components/Avatar';
 import PdfPreviewModal from '../components/PdfPreviewModal';
 import AllRecordsPdf from '../components/AllRecordsPdf';
 import VerifiedBadge from '../components/VerifiedBadge';
+import Pager from '../components/Pager';
+import { usePagination } from '../hooks/usePagination';
 
 const FILTERS = [
   ['all', 'All users'],
@@ -110,6 +112,9 @@ export default function AdminUsers() {
     });
   }, [rows, query, filter]);
 
+  const listRef = useRef(null);
+  const pager = usePagination(filtered, { initialSize: 10, resetKey: `${query}|${filter}` });
+
   if (rows === null) {
     return <div className="d-flex justify-content-center py-5"><Spinner animation="border" variant="primary" /></div>;
   }
@@ -168,7 +173,7 @@ export default function AdminUsers() {
         <ButtonGroup size="sm">
           <Button variant="outline-primary" title="Preview PDF" aria-label="Preview PDF" disabled={!active} onClick={() => setPreview(u.record)}><i className="bi bi-eye" /></Button>
           <Button variant="outline-primary" title="Download PDF" aria-label="Download PDF" disabled={!active || busy}
-            onClick={() => act(u.uid, () => downloadRecordPdf(u.record))}><i className="bi bi-download" /></Button>
+            onClick={() => act(u.uid, () => downloadRecordPdf(u.record, { admin: true }))}><i className="bi bi-download" /></Button>
           <Link title="Edit record" aria-label="Edit record" to={`/admin/records/${u.uid}/edit`}
             className={`btn btn-outline-primary${active ? '' : ' disabled'}`} aria-disabled={!active} tabIndex={active ? undefined : -1}>
             <i className="bi bi-pencil-square" />
@@ -213,7 +218,7 @@ export default function AdminUsers() {
         <Col xs={6} lg={3}><Stat icon="bi-slash-circle" label="Suspended" value={stats.suspended} /></Col>
       </Row>
 
-      <Card>
+      <Card ref={listRef}>
         <Card.Header>
           <Row className="g-2">
             <Col md={8}>
@@ -238,7 +243,7 @@ export default function AdminUsers() {
             </thead>
             <tbody>
               {filtered.length === 0 && <tr><td colSpan={6} className="text-center text-muted py-4">No users match.</td></tr>}
-              {filtered.map((u) => (
+              {pager.pageItems.map((u) => (
                 <tr key={u.uid} className={u.suspended ? 'text-muted' : ''}>
                   <td>
                     <div className="d-flex align-items-center gap-2">
@@ -265,7 +270,7 @@ export default function AdminUsers() {
         {/* Phones: cards */}
         <div className="d-md-none p-2 d-grid gap-2">
           {filtered.length === 0 && <div className="text-center text-muted py-3">No users match.</div>}
-          {filtered.map((u) => (
+          {pager.pageItems.map((u) => (
             <div key={u.uid} className="user-card">
               <div className="d-flex align-items-center gap-2 mb-2">
                 <Avatar name={u.name} email={u.email} photoURL={u.photoURL} size={40} />
@@ -282,9 +287,10 @@ export default function AdminUsers() {
             </div>
           ))}
         </div>
+        <Pager {...pager} noun={filtered.length === 1 ? 'user' : 'users'} scrollRef={listRef} />
       </Card>
 
-      <PdfPreviewModal show={!!preview} record={preview} onHide={() => setPreview(null)} />
+      <PdfPreviewModal show={!!preview} record={preview} onHide={() => setPreview(null)} admin />
 
       <Modal show={!!confirm} onHide={() => setConfirm(null)} centered>
         <Modal.Header closeButton>

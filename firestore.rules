@@ -126,7 +126,8 @@ service cloud.firestore {
         && d.dataUrl.matches('^data:image/png;base64,.*');
     }
 
-    // The member's own signature. Only the owner writes it; the owner and admins read it.
+    // The member's own signature, made on the registration / edit form and saved in the same transaction as the record.
+    // Only the owner writes it; the owner and admins read it.
     match /signatures/{uid} {
       function validMemberSignature(d) {
         return d.keys().hasOnly(['ownerId', 'method', 'dataUrl', 'updatedAt'])
@@ -143,8 +144,9 @@ service cloud.firestore {
       allow delete: if signedIn() && ((request.auth.uid == uid && notSuspended()) || isAdmin());
     }
 
-    // The secretary's signature (one document). Any signed-in member may read it, because it is printed on
-    // their own PDF; only admins may create, replace or remove it.
+    // The Secretary's signature (one document). ADMINS ONLY: only admins may read, create, replace or remove it.
+    // It is attached to the PDFs that admins generate; members never need it (their own PDF keeps the Secretary line
+    // blank), so they cannot read it and therefore cannot attach it to anything.
     match /settings/{docId} {
       function validSecretary(d) {
         return d.keys().hasOnly(['name', 'method', 'dataUrl', 'updatedAt', 'updatedBy'])
@@ -156,7 +158,7 @@ service cloud.firestore {
           && d.updatedBy == request.auth.token.email;
       }
 
-      allow read: if signedIn() && notSuspended() && docId == 'secretary';
+      allow read: if isAdmin() && docId == 'secretary';
       allow create, update: if isAdmin() && docId == 'secretary' && validSecretary(request.resource.data);
       allow delete: if isAdmin() && docId == 'secretary';
     }
@@ -201,6 +203,12 @@ service cloud.firestore {
           && d.deletedAt == request.time;
       }
 
+      // A member's record cannot be stored without their signature: it must exist once this write (or the transaction
+      // it belongs to) has completed. The app writes both in one transaction. Admin edits are not affected.
+      function signedAfter() {
+        return existsAfter(/databases/$(database)/documents/signatures/$(uid));
+      }
+
       // Rules for a member changing their OWN existing record.
       function ownerMayUpdate() {
         let old = resource.data;
@@ -215,7 +223,8 @@ service cloud.firestore {
             (old.status == 'active' && validActive(nw)
               && nw.lastEditedBy == 'member'
               && nw.editCount == old.editCount + 1 && nw.editCount <= old.maxEdits
-              && nw.deleteCount == old.deleteCount)
+              && nw.deleteCount == old.deleteCount
+              && signedAfter())
             ||
             // 2) delete: personal data erased, exactly one more deletion, within the quota
             (old.status == 'active' && validStub(nw)
@@ -225,7 +234,8 @@ service cloud.firestore {
             // 3) register again after a deletion: counters are kept, not reset
             (old.status == 'deleted' && validActive(nw)
               && nw.lastEditedBy == 'member'
-              && nw.editCount == old.editCount && nw.deleteCount == old.deleteCount)
+              && nw.editCount == old.editCount && nw.deleteCount == old.deleteCount
+              && signedAfter())
           );
       }
 
@@ -243,7 +253,8 @@ service cloud.firestore {
         && request.resource.data.deleteCount == 0
         && request.resource.data.maxEdits == 3
         && request.resource.data.maxDeletes == 1
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time
+        && signedAfter();
 
       allow update: if signedIn() && ((request.auth.uid == uid && notSuspended() && ownerMayUpdate()) || isAdmin());
 

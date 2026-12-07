@@ -38,15 +38,42 @@ within a limited allowance. Members see only their own record; admins see everyt
 
 ## Signatures
 
-* **Members** (My record page → *My signature*): draw it (finger, stylus or mouse), type their name in one of six
-  template styles, or upload a photo/scan (the paper background is removed automatically). They can export it as a PNG,
-  replace it, or remove it. It is printed on the "Member signature" line of their PDF with their name and the date.
-  Signatures live in their own document (`signatures/{uid}`), so changing one never uses up record edits.
-* **Secretary** (admins, All records page → *Secretary signature*): same tool plus the Secretary's printed name. It is stored
-  in `settings/secretary` and printed on the "Secretary signature" line of every member's PDF. Only admins can change it.
-* A line with no signature stays blank, so the PDF can still be printed and signed by hand.
-* **After updating, publish the rules once:** `firebase deploy --only firestore:rules` (the new `signatures` and `settings`
-  collections are blocked until you do).
+Two different people sign, in two different places.
+
+* **The member signs on the registration / edit form** (the "Your signature" box at the bottom of the page where they fill in
+  their data). They draw it (finger, stylus or mouse), type their name in one of six template styles, or upload a photo/scan
+  (the paper background is removed automatically). **The form cannot be saved without a signature.** If the member already has
+  one it is pre-attached and they can keep or change it. The signature is saved **in the same transaction as the record**
+  (`saveRecord` in `src/services/records.js`), so a record never exists without one and a refused edit never changes it. Each
+  member save re-stamps the date printed under the signature. The old "My signature" create/replace/remove card is gone: the
+  dashboard only shows the signature read-only. Admins editing a member's record see the member's signature but cannot sign for
+  them.
+* **Only admins attach the Secretary signature, and only to the final PDF.** Admins create it once (All records page →
+  *Secretary signature*: same tool plus the Secretary's printed name; stored in `settings/secretary`). It is attached to every
+  PDF an admin previews or downloads (one member's PDF, or the all-records PDF). A member's own PDF always keeps the
+  "Secretary signature" line blank, ready to be signed by the Secretary. This is enforced by `firestore.rules` too: members
+  cannot read `settings/secretary` at all.
+* A line with no signature stays blank, so a PDF can still be printed and signed by hand.
+* **The rules enforce it server side.** A member cannot create, edit or re-register a record unless a signature will exist once
+  the write completes (`existsAfter` in `firestore.rules`). Admin edits are not affected.
+* Existing records made before this change have no signature until the member edits the record once and signs. The dashboard
+  shows a warning until then (an admin can grant +1 edit if the member has none left).
+* **After updating, publish the rules once:** `firebase deploy --only firestore:rules`.
+
+## PDF watermark and page numbers
+
+Every page of every PDF (a member's record and the all-records register) carries a faint diagonal **CONFIDENTIAL / THE ELITES
+GROUP** watermark and "Page X of Y" in the footer. Change the wording, strength or angle in `WATERMARK` in `src/config.js`
+(`opacity` 0.09 is subtle on screen but visible on a printout or photocopy). The all-records PDF also ends every member's page
+with the member's signature and the Secretary's.
+
+## Pagination
+
+Long lists are shown page by page: **All records**, **Users** and **System logs** (10, 10 and 25 rows per page; the member can
+choose 10 / 25 / 50 / 100). Changing the search or a filter goes back to page 1, and a live list that shrinks keeps you on a valid
+page. On phones the page numbers collapse into *Previous · Page 3 of 12 · Next*. CSV exports still include **every** matching
+row, not just the visible page. The PDF preview has its own page navigator (previous / next, a "go to page" box and a live
+"Page 3 of 22" indicator), which matters for the all-records PDF.
 
 ## System logs (two people only)
 
@@ -64,7 +91,7 @@ A **System logs** tab in the top bar shows who did what and when, newest first, 
   signature) and exports of the logs themselves.
 * **What is not recorded:** failed sign-in attempts (nobody is signed in yet), page views, PDF previews, and any personal record
   data. Entries hold only the event, who did it, who it was about (email) and a short note such as "Edit 2 of 3".
-* **Page features:** search, category and period filters, "Load 200 older", CSV export (the export itself is logged).
+* **Page features:** search, category and period filters, pagination, "Load 200 older" (loads more from the server), CSV export (the export itself is logged).
 * **Changing who can see it:** edit `LOG_VIEWER_EMAILS` in `src/config.js` **and** `isLogViewer()` in `firestore.rules`, then
   `firebase deploy --only firestore:rules`. `npm test` fails if the two lists differ, or if the action list in
   `src/utils/logActions.js` and the rule drift apart.
@@ -82,7 +109,7 @@ Requires Node.js 18+ (20 recommended).
 npm install
 cp .env.example .env        # Windows: copy .env.example .env   then fill in the values (step 2)
 npm run dev                 # http://localhost:5173
-npm test                    # validation + PDF checks
+npm test                    # validation, PDF, signature, pagination and rules checks
 ```
 
 **Mobile PDF preview.** Phone browsers cannot show a PDF inside an `<iframe>`, so the preview draws each page onto a
@@ -155,7 +182,10 @@ Firebase web config values are not secrets (they identify the project); your dat
 ## Project layout
 
 ```
-src/pages/        AuthPage, Dashboard (member), RecordForm (register/edit), AdminDashboard, AdminUsers, SystemLogs
+src/pages/        AuthPage, Dashboard (member), RecordForm (register/edit + signature), AdminDashboard, AdminUsers, SystemLogs
+src/components/   SignatureField (signing on the form), Pager (pagination bar), PdfCanvasViewer (preview + page navigator)
+src/hooks/        usePagination
+src/utils/        paginate.js, pdfWatermark.js, pdfSignatures.js (shared PDF parts)
 src/services/     records.js (Firestore + transactions), profiles.js (user profiles), auth.js
 src/utils/        validators.js, pdf.js (PDF layout), format.js, counties.js
 src/pages/SystemLogs.jsx, src/services/logs.js, src/utils/logActions.js   System logs (two viewers only)

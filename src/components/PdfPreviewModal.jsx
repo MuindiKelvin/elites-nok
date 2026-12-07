@@ -5,7 +5,8 @@ import { recordFileName } from '../utils/format';
 import PdfCanvasViewer from './PdfCanvasViewer';
 
 // Pass `record` for one member's PDF, or `makeBlob` (must be stable, e.g. useCallback) + `fileName` for any other PDF.
-export default function PdfPreviewModal({ show, record, onHide, makeBlob, fileName }) {
+// `admin` is set only by the admin pages: it attaches the Secretary's signature to the PDF (members' own PDFs never get it).
+export default function PdfPreviewModal({ show, record, onHide, makeBlob, fileName, admin = false }) {
   const [pdf, setPdf] = useState(null); // { blob, url, name }
   const [failed, setFailed] = useState(false);
 
@@ -15,7 +16,7 @@ export default function PdfPreviewModal({ show, record, onHide, makeBlob, fileNa
     let url = null;
     setPdf(null);
     setFailed(false);
-    (makeBlob ? makeBlob() : makePdfBlob(record))
+    (makeBlob ? makeBlob() : makePdfBlob(record, { admin }))
       .then((blob) => {
         if (cancelled) return;
         url = URL.createObjectURL(blob);
@@ -26,7 +27,7 @@ export default function PdfPreviewModal({ show, record, onHide, makeBlob, fileNa
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [show, record, makeBlob, fileName]);
+  }, [show, record, makeBlob, fileName, admin]);
 
   return (
     <Modal show={show} onHide={onHide} size="xl" centered scrollable fullscreen="md-down" dialogClassName="pdf-modal">

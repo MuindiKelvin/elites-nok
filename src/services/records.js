@@ -4,11 +4,14 @@ import {
 import { db } from '../firebase';
 import { LIMITS } from '../config';
 import { logEvent } from './logs';
+import { memberSignatureRef } from './signatures';
+import { SIG_METHODS, isSignatureDataUrl } from '../utils/signature';
 
 const COL = 'nextOfKin';
 export const recordRef = (uid) => doc(db, COL, uid);
 
 export class QuotaError extends Error {}
+export class SignatureRequiredError extends Error {}
 
 export async function getRecord(uid) {
   const snap = await getDoc(recordRef(uid));
@@ -30,13 +33,24 @@ export function subscribeAllRecords(onData, onError) {
  *  - previously deleted   -> re-register (counters are kept, not reset)
  *  - active record        -> edit (+1 edit, refused when the quota is used up)
  * Admins editing someone else's record do not consume the member's quota.
+ *
+ * The member's signature is part of the same save: members must sign on the form, and the signature is written in
+ * the SAME transaction as the record, so either both are stored or neither is (a refused edit never changes the
+ * signature, and a record never exists without one). firestore.rules enforces the same thing on the server.
+ *  signature = { dataUrl, method, changed }  required for members, ignored for admins (an admin cannot sign for a member).
+ *  Every member save re-stamps the signature date, so the date printed under it is the date they last confirmed the record.
  */
-export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false }) {
+export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false, signature = null }) {
+  if (!asAdmin && !(signature && isSignatureDataUrl(signature.dataUrl) && SIG_METHODS.includes(signature.method))) {
+    throw new SignatureRequiredError('Please add your signature before saving.');
+  }
   const ref = recordRef(uid);
+  const sigRef = memberSignatureRef(uid);
   let logged = null; // what happened, filled in by the transaction and written to System logs once it has committed
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     const now = serverTimestamp();
+    const sign = () => tx.set(sigRef, { ownerId: uid, method: signature.method, dataUrl: signature.dataUrl, updatedAt: now });
 
     if (!snap.exists()) {
       if (asAdmin) throw new Error('This record no longer exists.');
@@ -53,6 +67,7 @@ export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false }) 
         updatedAt: now,
         lastEditedBy: 'member',
       });
+      sign();
       logged = { action: 'record_create', details: 'First registration' };
       return;
     }
@@ -73,6 +88,7 @@ export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false }) 
     if (old.status === 'deleted') {
       if (asAdmin) throw new Error('A deleted record cannot be edited.');
       tx.set(ref, { ...payload, ...keep, editCount: old.editCount });
+      sign();
       logged = { action: 'record_reregister', details: `Counters kept: ${old.editCount} of ${old.maxEdits} edits used` };
       return;
     }
@@ -86,9 +102,14 @@ export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false }) 
       throw new QuotaError('You have used all your edits for this record. Ask an admin to grant more.');
     }
     tx.set(ref, { ...payload, ...keep, editCount: old.editCount + 1 });
+    sign();
     logged = { action: 'record_edit', details: `Edit ${old.editCount + 1} of ${old.maxEdits}` };
   });
   if (logged) logEvent(logged.action, { targetUid: uid, targetEmail: ownerEmail, details: logged.details });
+  // Only when the member actually made or replaced the signature (the image itself is never logged).
+  if (logged && !asAdmin && signature.changed) {
+    logEvent('signature_save', { targetUid: uid, targetEmail: ownerEmail, details: `Method: ${signature.method} (saved with the record)` });
+  }
 }
 
 /**
@@ -139,7 +160,7 @@ export async function deleteRecordPermanently(uid, targetEmail = '') {
 }
 
 export function friendlyError(err) {
-  if (err instanceof QuotaError) return err.message;
+  if (err instanceof QuotaError || err instanceof SignatureRequiredError) return err.message;
   if (err?.code === 'permission-denied') {
     return 'Not allowed. You may have used all your edits or deletions, or your session has expired.';
   }

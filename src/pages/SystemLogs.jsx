@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Col, Form, InputGroup, Row, Spinner, Table } from 'react-bootstrap';
 import { logEvent, logsError, subscribeLogs } from '../services/logs';
-import { LOG_ACTIONS, LOG_CATEGORIES, logActionMeta } from '../utils/logActions';
+import { LOG_ACTIONS, LOG_CATEGORIES, aboutText, logAbout, logActionMeta, nameDirectory } from '../utils/logActions';
 import { downloadCsv } from '../utils/csv';
 import { formatDate, toDate } from '../utils/format';
+import Pager from '../components/Pager';
+import { usePagination } from '../hooks/usePagination';
 
-const PAGE = 200; // entries loaded at a time
+const PAGE = 200; // entries loaded from the server at a time (the table itself shows them page by page, see Pager)
 
 const PERIODS = [
   ['all', 'All loaded'],
@@ -56,6 +58,17 @@ function EventBadge({ action }) {
   );
 }
 
+function About({ about }) {
+  if (!about.email && !about.name) return <span className="small">{about.note || '—'}</span>;
+  return (
+    <>
+      {about.name && <div className="fw-medium">{about.name}</div>}
+      <div className="small text-muted text-break">{about.email}</div>
+      {about.note && <span className="badge text-bg-light border fw-normal mt-1">{about.note}</span>}
+    </>
+  );
+}
+
 function Person({ name, email }) {
   return (
     <>
@@ -90,6 +103,8 @@ export default function SystemLogs() {
     };
   }, [logs]);
 
+  const names = useMemo(() => nameDirectory(logs || []), [logs]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const from = periodStart(period);
@@ -98,19 +113,22 @@ export default function SystemLogs() {
       if (from && (toDate(l.createdAt)?.getTime() || 0) < from) return false;
       if (!q) return true;
       const label = LOG_ACTIONS[l.action]?.label || l.action;
-      return `${label} ${l.action} ${l.actorName} ${l.actorEmail} ${l.targetEmail} ${l.details}`.toLowerCase().includes(q);
+      return `${label} ${l.action} ${l.actorName} ${l.actorEmail} ${aboutText(logAbout(l, names))} ${l.details}`.toLowerCase().includes(q);
     });
-  }, [logs, query, category, period]);
+  }, [logs, query, category, period, names]);
+
+  const listRef = useRef(null);
+  const pager = usePagination(filtered, { initialSize: 25, resetKey: `${query}|${category}|${period}` });
 
   if (logs === null) {
     return <div className="d-flex justify-content-center py-5"><Spinner animation="border" variant="primary" /></div>;
   }
 
   const exportCsv = () => {
-    const head = ['Time', 'Event', 'Category', 'Done by (name)', 'Done by (email)', 'About (email)', 'Details', 'Log ID'];
+    const head = ['Time', 'Event', 'Category', 'Done by (name)', 'Done by (email)', 'About', 'Details', 'Log ID'];
     const body = filtered.map((l) => [
       stamp(l.createdAt), logActionMeta(l.action).label, LOG_CATEGORIES[l.category] || l.category,
-      l.actorName, l.actorEmail, l.targetEmail, l.details, l.id,
+      l.actorName, l.actorEmail, aboutText(logAbout(l, names)), l.details, l.id,
     ]);
     downloadCsv(`Elites_System_Logs_${new Date().toISOString().slice(0, 10)}.csv`, [head, ...body]);
     logEvent('logs_export', { details: `${body.length} entries` });
@@ -139,7 +157,7 @@ export default function SystemLogs() {
         <Col xs={6} lg={3}><Stat icon="bi-people" label="People active today" value={stats.people} /></Col>
       </Row>
 
-      <Card>
+      <Card ref={listRef}>
         <Card.Header>
           <Row className="g-2">
             <Col md={5}>
@@ -172,12 +190,12 @@ export default function SystemLogs() {
               {filtered.length === 0 && (
                 <tr><td colSpan={5} className="text-center text-muted py-4">{logs.length ? 'No entries match your filters.' : 'Nothing has been logged yet.'}</td></tr>
               )}
-              {filtered.map((l) => (
+              {pager.pageItems.map((l) => (
                 <tr key={l.id}>
                   <td className="small text-nowrap">{stamp(l.createdAt)}</td>
                   <td><EventBadge action={l.action} /></td>
                   <td><Person name={l.actorName} email={l.actorEmail} /></td>
-                  <td className="small text-break">{l.targetEmail || '—'}</td>
+                  <td><About about={logAbout(l, names)} /></td>
                   <td className="small text-break">{l.details || '—'}</td>
                 </tr>
               ))}
@@ -188,21 +206,23 @@ export default function SystemLogs() {
         {/* Phones: cards */}
         <div className="d-md-none p-2 d-grid gap-2">
           {filtered.length === 0 && <div className="text-center text-muted py-3">{logs.length ? 'No entries match your filters.' : 'Nothing has been logged yet.'}</div>}
-          {filtered.map((l) => (
+          {pager.pageItems.map((l) => (
             <div key={l.id} className="user-card">
               <div className="d-flex justify-content-between align-items-start gap-2 mb-2">
                 <EventBadge action={l.action} />
                 <span className="small text-muted text-end">{stamp(l.createdAt)}</span>
               </div>
               <Person name={l.actorName} email={l.actorEmail} />
-              {l.targetEmail && <div className="small mt-1"><span className="text-muted">About:</span> <span className="text-break">{l.targetEmail}</span></div>}
+              <div className="small mt-1"><span className="text-muted">About:</span> <span className="text-break">{aboutText(logAbout(l, names))}</span></div>
               {l.details && <div className="small mt-1 text-break">{l.details}</div>}
             </div>
           ))}
         </div>
 
+        <Pager {...pager} noun={filtered.length === 1 ? 'entry' : 'entries'} scrollRef={listRef} />
+
         <Card.Footer className="d-flex flex-wrap justify-content-between align-items-center gap-2 small text-muted">
-          <span>Showing {filtered.length} of {logs.length} loaded {logs.length === 1 ? 'entry' : 'entries'}.</span>
+          <span>{logs.length} {logs.length === 1 ? 'entry' : 'entries'} loaded from the server, newest first.</span>
           {hasMore && (
             <Button size="sm" variant="outline-secondary" onClick={() => setMax((m) => m + PAGE)}>
               <i className="bi bi-arrow-down-circle me-1" />Load {PAGE} older

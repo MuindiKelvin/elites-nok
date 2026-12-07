@@ -9,8 +9,8 @@ import { PageSpinner } from '../components/Guards';
 import PdfPreviewModal from '../components/PdfPreviewModal';
 import QuotaMeter from '../components/QuotaMeter';
 import RecordSummary from '../components/RecordSummary';
-import SignatureCard from '../components/SignatureCard';
-import { deleteMemberSignature, getMemberSignature, saveMemberSignature } from '../services/signatures';
+import SignatureField from '../components/SignatureField';
+import { getMemberSignature } from '../services/signatures';
 import { LIMITS } from '../config';
 
 export default function Dashboard() {
@@ -24,6 +24,7 @@ export default function Dashboard() {
   const [showDelete, setShowDelete] = useState(false);
   const [understood, setUnderstood] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sig, setSig] = useState(undefined); // the signature the member made on the form: undefined = loading, null = none
 
   useEffect(() => {
     if (location.state?.flash) navigate(location.pathname, { replace: true, state: null });
@@ -42,6 +43,14 @@ export default function Dashboard() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getMemberSignature(user.uid)
+      .then((d) => { if (!cancelled) setSig(d?.dataUrl ? d : null); })
+      .catch(() => { if (!cancelled) setSig(null); });
+    return () => { cancelled = true; };
+  }, [user.uid]);
 
   const download = async () => {
     setBusy(true);
@@ -93,7 +102,7 @@ export default function Dashboard() {
             <Link to="/record" className="btn btn-primary btn-lg"><i className="bi bi-plus-circle me-2" />Register next of kin</Link>
             {!record && (
               <p className="small text-muted mt-3 mb-0">
-                After registering you can edit the record up to {LIMITS.maxEdits} times and delete it {LIMITS.maxDeletes} time.
+                You sign the form on the registration page. After registering you can edit the record up to {LIMITS.maxEdits} times and delete it {LIMITS.maxDeletes} time.
               </p>
             )}
           </Card.Body>
@@ -138,13 +147,19 @@ export default function Dashboard() {
             </Card.Body>
           </Card>
 
-          <SignatureCard
+          {sig === null && (
+            <Alert variant="warning">
+              <i className="bi bi-pen me-2" />Your record has no signature yet. {editsLeft > 0
+                ? 'Edit your record and sign at the bottom of the form.'
+                : 'Ask a group official (admin) to grant you an edit so you can sign it.'}
+            </Alert>
+          )}
+          <SignatureField
+            readOnly
             title="My signature"
-            help="Add your signature so it is printed on the “Member signature” line of your PDF. Draw it, type it in a template style, or upload an image. Changing it does not use up your record edits."
-            defaultName={record.member?.fullName || user.displayName || ''}
-            load={() => getMemberSignature(user.uid)}
-            save={(p) => saveMemberSignature(user.uid, p)}
-            remove={() => deleteMemberSignature(user.uid)}
+            help="You sign your record on the registration form. It is printed on the “Member signature” line of your PDF. To change it, edit your record and sign again."
+            emptyText="No signature yet."
+            value={sig}
           />
           <div className="mb-3" />
 

@@ -7,6 +7,10 @@ export const MAX_DATAURL_CHARS = 150000; // must stay below the 200000 limit in 
 
 export const SIG_METHODS = ['draw', 'type', 'upload'];
 
+/** True for a PNG data URL small enough to store (mirrors validPng() in firestore.rules). */
+export const isSignatureDataUrl = (value) =>
+  typeof value === 'string' && value.length <= MAX_DATAURL_CHARS && /^data:image\/png;base64,.+/.test(value);
+
 // Signature "templates": script fonts the member can pick from (loaded from Google Fonts in index.html).
 export const SIGNATURE_FONTS = [
   { id: 'great-vibes', label: 'Elegant', family: '"Great Vibes", cursive', load: '"Great Vibes"' },

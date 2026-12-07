@@ -27,7 +27,8 @@ export async function logEvent(action, { targetUid = '', targetEmail = '', detai
       action,
       category: meta.category,
       targetUid: clip(targetUid, 128),
-      targetEmail: clip(targetEmail, 120).toLowerCase(),
+      // an action on your own account/record is about you: store your email so the "About" column is never blank
+      targetEmail: clip(targetEmail || (targetUid && targetUid === u.uid ? u.email : ''), 120).toLowerCase(),
       details: clip(details, 300),
       createdAt: serverTimestamp(),
     });

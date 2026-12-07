@@ -89,6 +89,13 @@ body { -webkit-font-smoothing: antialiased; }
 .stat-card .stat-value { font-size: 1.9rem; font-weight: 700; line-height: 1.1; }
 .table > :not(caption) > * > * { vertical-align: middle; }
 
+/* ---------- Pagination ---------- */
+.pagination { --bs-pagination-color: var(--eg-teal); --bs-pagination-hover-color: var(--eg-teal-dark); --bs-pagination-focus-color: var(--eg-teal-dark);
+  --bs-pagination-active-bg: var(--eg-teal); --bs-pagination-active-border-color: var(--eg-teal);
+  --bs-pagination-focus-box-shadow: 0 0 0 0.2rem rgba(14, 107, 104, 0.2); }
+.pager .pagination { flex-wrap: wrap; }
+.pager .page-link { min-width: 2rem; text-align: center; }
+
 /* ---------- Profiles / admin users ---------- */
 .avatar { border-radius: 50%; object-fit: cover; flex-shrink: 0; display: inline-block; }
 .avatar-initials { display: inline-flex; align-items: center; justify-content: center; background: var(--eg-sand); color: var(--eg-teal-dark); font-weight: 600; line-height: 1; }
@@ -104,8 +111,9 @@ body { -webkit-font-smoothing: antialiased; }
 .pdf-viewer { display: flex; flex-direction: column; }
 .pdf-toolbar {
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-  padding: 0.5rem 0.9rem; background: #fff; border-bottom: 1px solid #e3e8e7;
+  padding: 0.5rem 0.9rem; background: #fff; border-bottom: 1px solid #e3e8e7; flex-wrap: wrap;
 }
+.pdf-page-input { width: 3.2rem; padding-left: 0.25rem; padding-right: 0.25rem; }
 .pdf-zoom-label { min-width: 4rem; }
 .pdf-scroll {
   position: relative; height: 68vh; height: 68dvh; overflow: auto; background: #e9ecef;
@@ -136,6 +144,8 @@ body { -webkit-font-smoothing: antialiased; }
   background: repeating-conic-gradient(#f6f8f8 0% 25%, #fff 0% 50%) 50% / 16px 16px;
 }
 .sig-preview img { max-width: 100%; max-height: 120px; object-fit: contain; animation: eg-pop .35s ease both; }
+.sig-preview.is-invalid { border-color: var(--bs-form-invalid-border-color, #dc3545); box-shadow: 0 0 0 0.15rem rgba(220, 53, 69, 0.15); outline: none; }
+.sig-preview.is-invalid ~ .invalid-feedback { display: block; }
 .sig-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.6rem; }
 .sig-template {
   display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; text-align: left; padding: 0.5rem 0.8rem;

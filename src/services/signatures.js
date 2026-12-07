@@ -1,10 +1,13 @@
-import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { logEvent } from './logs';
 
-// signatures/{uid}     the member's own signature (owner + admins can read; only the owner can write)
-// settings/secretary   the secretary's signature (any signed-in member can read so it prints on their PDF; only admins write)
-const memberRef = (uid) => doc(db, 'signatures', uid);
+// signatures/{uid}     the member's own signature. It is captured on the registration / edit form and saved together with
+//                      the record (see saveRecord in records.js). Owner + admins can read; only the owner can write.
+// settings/secretary   the Secretary's signature. ADMINS ONLY (read and write): it is attached to the PDFs that admins
+//                      generate and members can never read it. Their own PDFs keep a blank Secretary line.
+export const memberSignatureRef = (uid) => doc(db, 'signatures', uid);
+const memberRef = memberSignatureRef;
 const secretaryRef = () => doc(db, 'settings', 'secretary');
 
 const read = async (ref) => {
@@ -13,9 +16,19 @@ const read = async (ref) => {
 };
 
 export const getMemberSignature = (uid) => read(memberRef(uid));
+/** Admins only (enforced by firestore.rules). */
 export const getSecretarySignature = () => read(secretaryRef());
 
+/** Admins only: every member's signature keyed by member uid, for the all-records PDF. */
+export async function getAllMemberSignatures() {
+  const snap = await getDocs(collection(db, 'signatures'));
+  const byUid = {};
+  snap.forEach((d) => { byUid[d.id] = d.data(); });
+  return byUid;
+}
+
 // The signature image itself is never written to the logs, only the fact that it changed and how it was made.
+// (The registration form does not call this: it writes the signature inside the record's transaction.)
 export async function saveMemberSignature(uid, { dataUrl, method }) {
   await setDoc(memberRef(uid), { ownerId: uid, method, dataUrl, updatedAt: serverTimestamp() });
   logEvent('signature_save', { targetUid: uid, details: `Method: ${method}` });

@@ -8,6 +8,16 @@ export const MEMBER_CAP = 20; // Constitution, clause 1
 export const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // auto sign-out after 15 minutes idle
 export const IDLE_FLAG = 'elites_idle_signout';
 
+// Watermark stamped diagonally across every page of every PDF (single record and all-records).
+// `text` is the big word, `subtext` the smaller line under it; opacity 0..1 (keep it low so the page stays readable).
+export const WATERMARK = {
+  text: 'CONFIDENTIAL',
+  subtext: GROUP_NAME.toUpperCase(),
+  opacity: 0.09,
+  angle: 45, // degrees, counter-clockwise
+  color: [14, 107, 104], // brand teal
+};
+
 // The three administrators. IMPORTANT: keep this list identical to isAdmin() in firestore.rules.
 // The rules are what actually enforce admin power; this list only decides which screens the app shows.
 // An admin must have a VERIFIED email (Google sign-in is verified automatically).
