@@ -1,0 +1,129 @@
+import {
+  collection, deleteDoc, doc, getDoc, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc,
+} from 'firebase/firestore';
+import { db } from '../firebase';
+import { LIMITS } from '../config';
+
+const COL = 'nextOfKin';
+export const recordRef = (uid) => doc(db, COL, uid);
+
+export class QuotaError extends Error {}
+
+export async function getRecord(uid) {
+  const snap = await getDoc(recordRef(uid));
+  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
+}
+
+/** Realtime list of every record (admins only – enforced by firestore.rules). */
+export function subscribeAllRecords(onData, onError) {
+  return onSnapshot(
+    collection(db, COL),
+    (snap) => onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    onError,
+  );
+}
+
+/**
+ * Create / edit / re-register a record inside a transaction so the edit counter can never be bypassed.
+ *  - no record yet        -> create (counters start at 0)
+ *  - previously deleted   -> re-register (counters are kept, not reset)
+ *  - active record        -> edit (+1 edit, refused when the quota is used up)
+ * Admins editing someone else's record do not consume the member's quota.
+ */
+export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false }) {
+  const ref = recordRef(uid);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    const now = serverTimestamp();
+
+    if (!snap.exists()) {
+      if (asAdmin) throw new Error('This record no longer exists.');
+      tx.set(ref, {
+        ...payload,
+        ownerId: uid,
+        ownerEmail,
+        status: 'active',
+        editCount: 0,
+        deleteCount: 0,
+        maxEdits: LIMITS.maxEdits,
+        maxDeletes: LIMITS.maxDeletes,
+        createdAt: now,
+        updatedAt: now,
+        lastEditedBy: 'member',
+      });
+      return;
+    }
+
+    const old = snap.data();
+    const keep = {
+      ownerId: old.ownerId,
+      ownerEmail: old.ownerEmail,
+      status: 'active',
+      deleteCount: old.deleteCount,
+      maxEdits: old.maxEdits,
+      maxDeletes: old.maxDeletes,
+      createdAt: old.createdAt,
+      updatedAt: now,
+      lastEditedBy: asAdmin ? 'admin' : 'member',
+    };
+
+    if (old.status === 'deleted') {
+      if (asAdmin) throw new Error('A deleted record cannot be edited.');
+      tx.set(ref, { ...payload, ...keep, editCount: old.editCount });
+      return;
+    }
+
+    if (asAdmin) {
+      tx.set(ref, { ...payload, ...keep, editCount: old.editCount });
+      return;
+    }
+    if (old.editCount >= old.maxEdits) {
+      throw new QuotaError('You have used all your edits for this record. Ask an admin to grant more.');
+    }
+    tx.set(ref, { ...payload, ...keep, editCount: old.editCount + 1 });
+  });
+}
+
+/**
+ * Member-initiated delete. The personal data is erased; only a stub with the counters stays,
+ * so the deletion/edit limits cannot be dodged by deleting and starting over.
+ */
+export async function deleteMyRecord(uid) {
+  const ref = recordRef(uid);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists() || snap.data().status !== 'active') throw new Error('There is no active record to delete.');
+    const old = snap.data();
+    if (old.deleteCount >= old.maxDeletes) {
+      throw new QuotaError('You have used all your deletions for this record. Ask an admin to grant more.');
+    }
+    const now = serverTimestamp();
+    tx.set(ref, {
+      ownerId: old.ownerId,
+      ownerEmail: old.ownerEmail,
+      ownerName: old.member?.fullName || '',
+      status: 'deleted',
+      editCount: old.editCount,
+      deleteCount: old.deleteCount + 1,
+      maxEdits: old.maxEdits,
+      maxDeletes: old.maxDeletes,
+      createdAt: old.createdAt,
+      updatedAt: now,
+      deletedAt: now,
+    });
+  });
+}
+
+// ---- Admin only ----
+export const grantExtraEdit = (uid) => updateDoc(recordRef(uid), { maxEdits: increment(1) });
+export const grantExtraDelete = (uid) => updateDoc(recordRef(uid), { maxDeletes: increment(1) });
+export const deleteRecordPermanently = (uid) => deleteDoc(recordRef(uid));
+
+export function friendlyError(err) {
+  if (err instanceof QuotaError) return err.message;
+  if (err?.code === 'permission-denied') {
+    return 'Not allowed. You may have used all your edits or deletions, or your session has expired.';
+  }
+  if (err?.code === 'unavailable') return 'No connection. Check your internet and try again.';
+  return err?.message || 'Something went wrong. Please try again.';
+}

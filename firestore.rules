@@ -1,0 +1,160 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    // Only accounts whose email is VERIFIED count as signed in. This also stops anyone from
+    // claiming an admin address by registering it with a password without owning the mailbox.
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    // The three administrators. Keep this list identical to ADMIN_EMAILS in src/config.js.
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email.lower() in [
+          'kevinmuindi10@gmail.com',
+          'kelvinmuindi10@gmail.com',
+          'itsmuindi10@gmail.com'
+        ];
+    }
+
+    // A member that an admin suspended can no longer read or write their record.
+    function notSuspended() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('suspended', false) != true;
+    }
+
+    // ---------- user profiles (document id = the user's UID; the email is the username) ----------
+    match /users/{uid} {
+
+      function validNewProfile(d) {
+        return d.keys().hasOnly([
+                 'uid', 'email', 'username', 'displayName', 'photoURL', 'provider', 'emailVerified',
+                 'suspended', 'createdAt', 'lastLoginAt'])
+          && d.keys().hasAll([
+                 'uid', 'email', 'username', 'displayName', 'photoURL', 'provider', 'emailVerified',
+                 'suspended', 'createdAt', 'lastLoginAt'])
+          && d.uid == uid
+          && d.email == request.auth.token.email
+          && d.username == request.auth.token.email.lower()
+          && d.displayName is string && d.displayName.size() <= 80
+          && d.photoURL is string && d.photoURL.size() <= 500
+          && d.provider in ['google', 'password']
+          && d.emailVerified == true
+          && d.suspended == false
+          && d.createdAt == request.time
+          && d.lastLoginAt == request.time;
+      }
+
+      // Members read only their own profile; admins read everyone's.
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+
+      allow create: if signedIn() && request.auth.uid == uid && validNewProfile(request.resource.data);
+
+      // A member may only refresh their display details and last-sign-in time (never email, username or suspension).
+      // Admins may change anything (this is how a user is suspended or reactivated).
+      allow update: if isAdmin()
+        || (signedIn() && request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['displayName', 'photoURL', 'provider', 'emailVerified', 'lastLoginAt'])
+            && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 80
+            && request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 500
+            && request.resource.data.provider in ['google', 'password']
+            && request.resource.data.lastLoginAt == request.time);
+
+      allow delete: if isAdmin();
+    }
+
+    // ---------- next of kin records (one document per member, id = member UID) ----------
+    match /nextOfKin/{uid} {
+
+      // An active record. Keep the numbers below in sync with LIMITS in src/config.js
+      function validActive(d) {
+        return d.keys().hasOnly([
+                 'ownerId', 'ownerEmail', 'status', 'member', 'father', 'mother', 'hasWife', 'wife',
+                 'childrenCount', 'children', 'editCount', 'deleteCount', 'maxEdits', 'maxDeletes',
+                 'createdAt', 'updatedAt', 'lastEditedBy'])
+          && d.keys().hasAll([
+                 'ownerId', 'ownerEmail', 'status', 'member', 'father', 'mother', 'hasWife', 'wife',
+                 'childrenCount', 'children', 'editCount', 'deleteCount', 'maxEdits', 'maxDeletes',
+                 'createdAt', 'updatedAt', 'lastEditedBy'])
+          && d.status == 'active'
+          && d.member is map && d.father is map && d.mother is map
+          && d.member.fullName is string && d.member.fullName.size() >= 3 && d.member.fullName.size() <= 80
+          && d.member.idNumber is string && d.member.idNumber.matches('^[0-9]{7,8}$')
+          && d.father.name is string && d.father.name.size() <= 80
+          && d.mother.name is string && d.mother.name.size() <= 80
+          && d.hasWife is bool
+          && ((d.hasWife == true && d.wife is map) || (d.hasWife == false && d.wife == null))
+          && d.children is list && d.children.size() <= 15
+          && d.childrenCount == d.children.size()
+          && d.updatedAt == request.time;
+      }
+
+      // What remains after a member deletes their record: only the counters.
+      function validStub(d) {
+        return d.keys().hasOnly([
+                 'ownerId', 'ownerEmail', 'ownerName', 'status', 'editCount', 'deleteCount',
+                 'maxEdits', 'maxDeletes', 'createdAt', 'updatedAt', 'deletedAt'])
+          && d.keys().hasAll([
+                 'ownerId', 'ownerEmail', 'ownerName', 'status', 'editCount', 'deleteCount',
+                 'maxEdits', 'maxDeletes', 'createdAt', 'updatedAt', 'deletedAt'])
+          && d.status == 'deleted'
+          && d.ownerName is string && d.ownerName.size() <= 80
+          && d.updatedAt == request.time
+          && d.deletedAt == request.time;
+      }
+
+      // Rules for a member changing their OWN existing record.
+      function ownerMayUpdate() {
+        let old = resource.data;
+        let nw = request.resource.data;
+        return nw.ownerId == old.ownerId
+          && nw.ownerEmail == old.ownerEmail
+          && nw.maxEdits == old.maxEdits
+          && nw.maxDeletes == old.maxDeletes
+          && nw.createdAt == old.createdAt
+          && (
+            // 1) edit: exactly one more edit, within the quota
+            (old.status == 'active' && validActive(nw)
+              && nw.lastEditedBy == 'member'
+              && nw.editCount == old.editCount + 1 && nw.editCount <= old.maxEdits
+              && nw.deleteCount == old.deleteCount)
+            ||
+            // 2) delete: personal data erased, exactly one more deletion, within the quota
+            (old.status == 'active' && validStub(nw)
+              && nw.deleteCount == old.deleteCount + 1 && nw.deleteCount <= old.maxDeletes
+              && nw.editCount == old.editCount)
+            ||
+            // 3) register again after a deletion: counters are kept, not reset
+            (old.status == 'deleted' && validActive(nw)
+              && nw.lastEditedBy == 'member'
+              && nw.editCount == old.editCount && nw.deleteCount == old.deleteCount)
+          );
+      }
+
+      // Members read only their own record (unless suspended); admins read everything.
+      allow read: if signedIn() && ((request.auth.uid == uid && notSuspended()) || isAdmin());
+
+      allow create: if signedIn()
+        && request.auth.uid == uid
+        && notSuspended()
+        && validActive(request.resource.data)
+        && request.resource.data.ownerId == uid
+        && request.resource.data.ownerEmail == request.auth.token.email
+        && request.resource.data.lastEditedBy == 'member'
+        && request.resource.data.editCount == 0
+        && request.resource.data.deleteCount == 0
+        && request.resource.data.maxEdits == 3
+        && request.resource.data.maxDeletes == 1
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if signedIn() && ((request.auth.uid == uid && notSuspended() && ownerMayUpdate()) || isAdmin());
+
+      // Only admins can remove a record completely (members use the counted "delete" above).
+      allow delete: if isAdmin();
+    }
+  }
+}
