@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../firebase';
 import { IDLE_FLAG, IDLE_TIMEOUT_MS, isAdminEmail, isLogViewerEmail } from '../config';
 import { ensureProfile } from '../services/profiles';
+import { syncMemberCount } from '../services/members';
 import { logEvent, logEventQuick } from '../services/logs';
 
 const AuthContext = createContext(null);
@@ -22,7 +23,7 @@ export function AuthProvider({ children }) {
   /**
    * Works out what the signed-in person may do:
    *  - verified    : email confirmed (Google accounts always are)
-   *  - isAdmin     : one of the three admin emails AND verified
+   *  - isAdmin     : one of the five admin emails AND verified
    *  - isLogViewer : one of the TWO log-viewer emails AND verified (decides who sees System logs)
    *  - suspended   : an admin switched the account off
    * Verified users also get their profile (email = username) created / refreshed in Firestore.
@@ -53,6 +54,8 @@ export function AuthProvider({ children }) {
       const key = signInLoggedKey(u.uid);
       if (!sessionStorage.getItem(key)) {
         sessionStorage.setItem(key, '1'); // set first, so two overlapping syncs cannot both log
+        // An admin signing in creates / corrects the member counter that enforces the member limit (members cannot register until it exists).
+        if (isAdmin) syncMemberCount().catch((err) => console.error('Could not sync the member counter (are the latest Firestore rules deployed?)', err));
         const method = providerLabel(u);
         if (created) logEvent('account_created', { details: `Registered with ${method}` });
         logEvent('sign_in', { details: `${method}${suspended ? ' - account is suspended, access blocked' : ''}` });

@@ -1,5 +1,5 @@
 import { Badge, Card, Col, Row, Table } from 'react-bootstrap';
-import { DOC_TYPES, formatIsoDate, formatLocation } from '../utils/format';
+import { DOC_TYPES, formatIsoDate, formatLocation, isUnavailable } from '../utils/format';
 import VerifiedBadge from './VerifiedBadge';
 
 function Info({ rows }) {
@@ -16,6 +16,18 @@ function Info({ rows }) {
 }
 
 function Parent({ title, icon, p = {} }) {
+  if (isUnavailable(p)) {
+    // The member never knew him: there are no details to show.
+    return (
+      <Card className="h-100">
+        <Card.Header><i className={`bi ${icon} me-2`} />{title}</Card.Header>
+        <Card.Body>
+          <Info rows={[['Status', <Badge bg="warning" text="dark">Unavailable</Badge>]]} />
+          <span className="text-muted small">Never known to the member. No details recorded.</span>
+        </Card.Body>
+      </Card>
+    );
+  }
   return (
     <Card className="h-100">
       <Card.Header><i className={`bi ${icon} me-2`} />{title}</Card.Header>

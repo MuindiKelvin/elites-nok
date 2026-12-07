@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Badge, Button, ButtonGroup, Card, Col, Form, InputGroup, Modal, Row, Spinner, Table } from 'react-bootstrap';
+import { Alert, Badge, Button, ButtonGroup, Card, Col, Form, InputGroup, Modal, Row, Spinner } from 'react-bootstrap';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   deleteRecordPermanently, friendlyError, grantExtraDelete, grantExtraEdit, subscribeAllRecords,
 } from '../services/records';
+import { syncMemberCount } from '../services/members';
 import { downloadRecordPdf } from '../utils/pdfActions';
 import { formatDateTime, memberName, toDate } from '../utils/format';
 import { MEMBER_CAP } from '../config';
 import PdfPreviewModal from '../components/PdfPreviewModal';
 import AllRecordsPdf from '../components/AllRecordsPdf';
 import SignatureCard from '../components/SignatureCard';
+import CardGrid, { Fact } from '../components/CardGrid';
 import Pager from '../components/Pager';
 import { usePagination } from '../hooks/usePagination';
 import { useAuth } from '../context/AuthContext';
@@ -55,6 +57,12 @@ export default function AdminDashboard() {
     [],
   );
 
+  // Keep the member counter (which enforces the member limit) equal to the real number of records.
+  const loaded = records !== null;
+  useEffect(() => {
+    if (loaded) syncMemberCount().catch(() => {});
+  }, [loaded]);
+
   const sorted = useMemo(
     () => [...(records || [])].sort((a, b) => (toDate(b.updatedAt)?.getTime() || 0) - (toDate(a.updatedAt)?.getTime() || 0)),
     [records],
@@ -67,7 +75,7 @@ export default function AdminDashboard() {
   }, [sorted, query]);
 
   const listRef = useRef(null);
-  const pager = usePagination(filtered, { initialSize: 10, resetKey: query });
+  const pager = usePagination(filtered, { resetKey: query });
 
   const active = (records || []).filter((r) => r.status === 'active');
   const stats = {
@@ -134,56 +142,49 @@ export default function AdminDashboard() {
             <Form.Control placeholder="Search by name, email or ID number" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search records" />
           </InputGroup>
         </Card.Header>
-        <div className="table-responsive">
-          <Table hover className="mb-0">
-            <thead>
-              <tr>
-                <th>Member</th><th>Status</th><th className="text-center">Children</th>
-                <th>Edits</th><th>Deletions</th><th>Updated</th><th className="text-end">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.length === 0 && (
-                <tr><td colSpan={7} className="text-center text-muted py-4">{records.length ? 'No records match your search.' : 'No one has registered yet.'}</td></tr>
-              )}
-              {pager.pageItems.map((r) => {
-                const isActive = r.status === 'active';
-                const busy = busyId === r.id;
-                return (
-                  <tr key={r.id} className={isActive ? '' : 'text-muted'}>
-                    <td>
-                      <div className="fw-medium">{memberName(r)}</div>
-                      <div className="small text-muted">{r.ownerEmail}</div>
-                    </td>
-                    <td>{isActive ? <Badge bg="success">Active</Badge> : <Badge bg="secondary">Deleted by member</Badge>}</td>
-                    <td className="text-center">{isActive ? r.children?.length || 0 : '—'}</td>
-                    <td>{r.editCount} / {r.maxEdits}</td>
-                    <td>{r.deleteCount} / {r.maxDeletes}</td>
-                    <td className="small">{formatDateTime(r.updatedAt)}</td>
-                    <td className="text-end text-nowrap">
-                      <ButtonGroup size="sm" className="me-2">
-                        <Button variant="outline-primary" title="Preview PDF" disabled={!isActive} onClick={() => setPreview(r)}><i className="bi bi-eye" /></Button>
-                        <Button variant="outline-primary" title="Download PDF" disabled={!isActive || busy}
-                          onClick={() => act(r.id, () => downloadRecordPdf(r, { admin: true }))}><i className="bi bi-download" /></Button>
-                        <Link title="Edit record" to={`/admin/records/${r.id}/edit`} className={`btn btn-outline-primary${isActive ? '' : ' disabled'}`}
-                          aria-disabled={!isActive} tabIndex={isActive ? undefined : -1}><i className="bi bi-pencil-square" /></Link>
-                      </ButtonGroup>
-                      <ButtonGroup size="sm" className="me-2">
-                        <Button variant="outline-secondary" title="Grant one more edit" disabled={busy}
-                          onClick={() => act(r.id, () => grantExtraEdit(r.id, r.ownerEmail), `Granted 1 extra edit to ${memberName(r)}.`)}>+1 edit</Button>
-                        <Button variant="outline-secondary" title="Grant one more deletion" disabled={busy}
-                          onClick={() => act(r.id, () => grantExtraDelete(r.id, r.ownerEmail), `Granted 1 extra deletion to ${memberName(r)}.`)}>+1 delete</Button>
-                      </ButtonGroup>
-                      <Button size="sm" variant="outline-danger" title="Delete permanently" disabled={busy} onClick={() => setToDelete(r)}>
-                        <i className="bi bi-trash" />
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </Table>
-        </div>
+        <CardGrid empty={filtered.length === 0 ? (records.length ? 'No records match your search.' : 'No one has registered yet.') : null}>
+          {pager.pageItems.map((r) => {
+            const isActive = r.status === 'active';
+            const busy = busyId === r.id;
+            return (
+              <div key={r.id} className={`user-card data-card${isActive ? '' : ' is-muted'}`}>
+                <div className="d-flex justify-content-between align-items-start gap-2">
+                  <div style={{ minWidth: 0 }}>
+                    <div className="fw-medium text-break">{memberName(r)}</div>
+                    <div className="small text-muted text-break">{r.ownerEmail}</div>
+                  </div>
+                  <div className="flex-shrink-0">{isActive ? <Badge bg="success">Active</Badge> : <Badge bg="secondary">Deleted by member</Badge>}</div>
+                </div>
+
+                <div className="facts">
+                  <Fact label="Children">{isActive ? r.children?.length || 0 : '—'}</Fact>
+                  <Fact label="Updated">{formatDateTime(r.updatedAt)}</Fact>
+                  <Fact label="Edits">{r.editCount} / {r.maxEdits}</Fact>
+                  <Fact label="Deletions">{r.deleteCount} / {r.maxDeletes}</Fact>
+                </div>
+
+                <div className="data-card-actions">
+                  <ButtonGroup size="sm">
+                    <Button variant="outline-primary" title="Preview PDF" aria-label="Preview PDF" disabled={!isActive} onClick={() => setPreview(r)}><i className="bi bi-eye" /></Button>
+                    <Button variant="outline-primary" title="Download PDF" aria-label="Download PDF" disabled={!isActive || busy}
+                      onClick={() => act(r.id, () => downloadRecordPdf(r, { admin: true }))}><i className="bi bi-download" /></Button>
+                    <Link title="Edit record" aria-label="Edit record" to={`/admin/records/${r.id}/edit`} className={`btn btn-outline-primary${isActive ? '' : ' disabled'}`}
+                      aria-disabled={!isActive} tabIndex={isActive ? undefined : -1}><i className="bi bi-pencil-square" /></Link>
+                  </ButtonGroup>
+                  <ButtonGroup size="sm">
+                    <Button variant="outline-secondary" title="Grant one more edit" disabled={busy}
+                      onClick={() => act(r.id, () => grantExtraEdit(r.id, r.ownerEmail), `Granted 1 extra edit to ${memberName(r)}.`)}>+1 edit</Button>
+                    <Button variant="outline-secondary" title="Grant one more deletion" disabled={busy}
+                      onClick={() => act(r.id, () => grantExtraDelete(r.id, r.ownerEmail), `Granted 1 extra deletion to ${memberName(r)}.`)}>+1 delete</Button>
+                  </ButtonGroup>
+                  <Button size="sm" variant="outline-danger" title="Delete permanently" aria-label="Delete permanently" disabled={busy} onClick={() => setToDelete(r)}>
+                    <i className="bi bi-trash" />
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </CardGrid>
         <Pager {...pager} noun={filtered.length === 1 ? 'record' : 'records'} scrollRef={listRef} />
       </Card>
 

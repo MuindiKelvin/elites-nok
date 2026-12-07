@@ -101,8 +101,19 @@ body { -webkit-font-smoothing: antialiased; }
 .avatar-initials { display: inline-flex; align-items: center; justify-content: center; background: var(--eg-sand); color: var(--eg-teal-dark); font-weight: 600; line-height: 1; }
 .gate-card { max-width: 460px; }
 .user-card { border: 1px solid #e3e8e7; border-radius: 0.6rem; padding: 0.9rem; background: #fff; }
+
+/* ---------- Card lists (All records, Users, System logs) ---------- */
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: 0.85rem; padding: 0.9rem; }
+.data-card { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.data-card.is-muted { background: #f8f9f9; }
+.data-card.is-muted .fw-medium { color: #6c757d; }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem 1rem; margin: 0; }
+.fact-wide { grid-column: 1 / -1; }
+.fact-label { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #6c757d; }
+.fact-value { font-size: 0.9rem; overflow-wrap: anywhere; }
+.data-card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; padding-top: 0.75rem; border-top: 1px solid #eef1f0; }
+.log-card { border-left-width: 4px; }
 .eg-nav .navbar-collapse .btn { white-space: nowrap; }
-.table-actions { min-width: 12rem; }
 .verified-tick { color: #5be39a; font-size: 1.05rem; line-height: 1; animation: eg-pop .4s ease both; }
 .nav-username { color: #fff; font-weight: 500; font-size: 0.95rem; }
 .badge-verified { background: #d6f2e0; color: #0b5d2f; font-weight: 600; }

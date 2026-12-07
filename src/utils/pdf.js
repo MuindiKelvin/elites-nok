@@ -3,7 +3,7 @@ import { applyPlugin } from 'jspdf-autotable';
 
 applyPlugin(jsPDF); // adds doc.autoTable() and doc.lastAutoTable (works in Vite and Node)
 import { GROUP_NAME } from '../config';
-import { DOC_TYPES, formatDateTime, formatIsoDate, formatLocation, recordFileName, recordReference } from './format';
+import { DOC_TYPES, formatDateTime, formatIsoDate, formatLocation, isUnavailable, recordFileName, recordReference } from './format';
 import { clean } from './pdfText';
 import { drawSignatureBlock } from './pdfSignatures';
 import { addWatermark } from './pdfWatermark';
@@ -106,7 +106,10 @@ export function buildRecordPdf(record, { logoDataUrl, signatures = {} } = {}) {
     ['Email', record.ownerEmail],
   ]);
 
-  const parentRow = (label, p = {}) => [label, clean(p.name || '-'), cap(p.status), clean(formatLocation(p.location)), clean(p.phone || '-')];
+  const parentRow = (label, p = {}) => (isUnavailable(p)
+    // Father never known: one line, no name / location / phone.
+    ? [label, { content: 'Unavailable (never known). No details recorded.', colSpan: 4, styles: { textColor: [110, 117, 124], fontStyle: 'italic' } }]
+    : [label, clean(p.name || '-'), cap(p.status), clean(formatLocation(p.location)), clean(p.phone || '-')]);
   tableSection(
     'Parents',
     ['Relationship', 'Full name', 'Status', 'Location', 'Phone'],

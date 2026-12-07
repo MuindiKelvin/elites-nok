@@ -1,9 +1,10 @@
 import {
-  collection, deleteDoc, doc, getDoc, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc,
+  collection, doc, getDoc, increment, onSnapshot, runTransaction, serverTimestamp, updateDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { LIMITS } from '../config';
 import { logEvent } from './logs';
+import { MemberCapError, claimPlace, counterRef, releasePlace } from './members';
 import { memberSignatureRef } from './signatures';
 import { SIG_METHODS, isSignatureDataUrl } from '../utils/signature';
 
@@ -54,6 +55,7 @@ export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false, si
 
     if (!snap.exists()) {
       if (asAdmin) throw new Error('This record no longer exists.');
+      await claimPlace(tx); // member limit: reads the counter and queues +1 (throws when all places are taken)
       tx.set(ref, {
         ...payload,
         ownerId: uid,
@@ -155,14 +157,20 @@ export async function grantExtraDelete(uid, targetEmail = '') {
   logEvent('admin_grant_delete', { targetUid: uid, targetEmail, details: '+1 deletion allowed' });
 }
 export async function deleteRecordPermanently(uid, targetEmail = '') {
-  await deleteDoc(recordRef(uid));
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(recordRef(uid));
+    const counter = await tx.get(counterRef());
+    if (!snap.exists()) return;
+    tx.delete(recordRef(uid));
+    releasePlace(tx, counter); // the place is free again for a new member
+  });
   logEvent('admin_record_delete', { targetUid: uid, targetEmail, details: 'Record and its edit/deletion history erased' });
 }
 
 export function friendlyError(err) {
-  if (err instanceof QuotaError || err instanceof SignatureRequiredError) return err.message;
+  if (err instanceof QuotaError || err instanceof SignatureRequiredError || err instanceof MemberCapError) return err.message;
   if (err?.code === 'permission-denied') {
-    return 'Not allowed. You may have used all your edits or deletions, or your session has expired.';
+    return 'Not allowed. You may have used all your edits or deletions, the group may be full, or your session has expired.';
   }
   if (err?.code === 'unavailable') return 'No connection. Check your internet and try again.';
   return err?.message || 'Something went wrong. Please try again.';

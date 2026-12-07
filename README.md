@@ -2,7 +2,7 @@
 
 React (Vite) + Firebase (Auth + Firestore) + Bootstrap 5 + Bootstrap Icons.
 
-Members register their parents, one wife and their children, preview/download a branded PDF, and edit or delete
+Members register their parents (a father the member never knew is recorded as *unavailable*), one wife and their children, preview/download a branded PDF, and edit or delete
 within a limited allowance. Members see only their own record; admins see everything.
 
 ## Rules built in
@@ -13,6 +13,8 @@ within a limited allowance. Members see only their own record; admins see everyt
 | Deletions per record | 1 | `LIMITS.maxDeletes` in `src/config.js` **and** `maxDeletes == 1` in `firestore.rules` |
 | Max children | 15 | `MAX_CHILDREN` in `src/config.js` **and** `size() <= 15` in `firestore.rules` |
 | Idle sign-out | 15 min | `IDLE_TIMEOUT_MS` in `src/config.js` |
+| Maximum members | 22 | `MEMBER_CAP` in `src/config.js` **and** `memberCap()` in `firestore.rules` (see *Member limit* below) |
+| Rows per page (all lists) | 10 | `PAGE_SIZE` in `src/config.js` |
 
 * One record per member (document id = member's Firebase UID). One wife only.
 * One whole-form save = one edit. Registering for the first time is not an edit.
@@ -26,7 +28,8 @@ within a limited allowance. Members see only their own record; admins see everyt
   re-checks every 5 seconds and whenever the tab regains focus). Verified emails carry a green **Verified** badge
   (top bar, your record, and the admin Users page/CSV). If your site address is not under Firebase → Authentication →
   Settings → Authorized domains, the email still works but its "Continue" button will not return to the app.
-* **Three admins**, fixed by email: `kevinmuindi10@gmail.com`, `kelvinmuindi10@gmail.com`, `itsmuindi10@gmail.com`
+* **Five admins**, fixed by email: `kevinmuindi10@gmail.com`, `kelvinmuindi10@gmail.com`, `itsmuindi10@gmail.com`,
+  `dmbithih@gmail.com`, `roymuli0015@gmail.com`
   (they must sign in with a verified email; Google sign-in is the easiest). Admins can:
   * see every user and every record (**All records** and **Users** tabs), search and filter them, export users to CSV;
   * preview/download **one PDF with every member's data** (summary, member directory, one page per member, and a list of
@@ -34,7 +37,36 @@ within a limited allowance. Members see only their own record; admins see everyt
   * preview/download any single member's PDF, edit any record (does not use the member's edits), grant +1 edit / +1 deletion;
   * **suspend / reactivate** any member (a suspended member is locked out of the app);
   * permanently delete a record, or remove a user (profile + record).
+* **Father unavailable.** A member who never knew their father picks **Unavailable (never known)** in the father's *Status*
+  list. The father's name, phone and location fields then disappear, nothing about him is asked or validated, and anything
+  typed earlier is discarded. The record stores a fixed empty father (`{ name: '', status: 'unavailable', location: { county: '', area: '' }, phone: '' }`);
+  the record summary shows an *Unavailable* badge and both PDFs print one "Unavailable (never known). No details recorded." line.
+  Choosing *Alive* or *Deceased* again brings the fields back (and they are required again). This option exists for the
+  **father only**; the mother is always alive or deceased. `firestore.rules` enforces it too: an unavailable father must be
+  stored empty, and the father status must be `alive`, `deceased` or `unavailable`. Records saved before this change are
+  unaffected.
 * The limits and admin powers are enforced by `firestore.rules` (server side), not just by the UI.
+
+## Member limit (22)
+
+The limit is enforced server side. A member is someone who has a next of kin record; the figure on the admin **All records**
+page ("Registered x / 22") counts the same thing, including members who deleted their record (their place is kept, and
+registering again does not use a second one).
+
+* Rules cannot count documents, so `counters/members` (`{ count, updatedAt }`) holds the number of records. A member's **first**
+  registration must raise it by exactly one in the same transaction, and `firestore.rules` refuses the write if the new count
+  would exceed `memberCap()`. Two people registering at the same moment cannot both take the last place.
+* Editing, deleting and re-registering after a member delete never change the counter.
+* When all places are taken a new member sees "Registration is closed" instead of the form. Members who already have a record
+  are not affected.
+* An admin who permanently deletes a record, or removes a user, gives the place back (the counter goes down in the same transaction).
+* The 22 limit applies to anyone who registers, admins included. Signing in or creating a login is not blocked (Firebase
+  Authentication cannot be stopped from rules); a person over the limit simply cannot register a record.
+* **First deploy:** run `firebase deploy --only firestore:rules`, then sign in once as an admin. That creates the counter from
+  the real number of records (an admin signing in, or opening **All records**, re-syncs it every time). Until then members see
+  "Registration is not open yet" and cannot register; people who already have a record are not affected.
+* To change the limit, edit `MEMBER_CAP` in `src/config.js` **and** `memberCap()` in `firestore.rules`, then deploy the rules.
+  `npm test` fails if the two differ.
 
 ## Signatures
 
@@ -69,8 +101,10 @@ with the member's signature and the Secretary's.
 
 ## Pagination
 
-Long lists are shown page by page: **All records**, **Users** and **System logs** (10, 10 and 25 rows per page; the member can
-choose 10 / 25 / 50 / 100). Changing the search or a filter goes back to page 1, and a live list that shrinks keeps you on a valid
+Long lists are shown as **cards** (not tables): **All records**, **Users** and **System logs** (shared layout in
+`src/components/CardGrid.jsx` and the *Card lists* block of `src/styles.css`; 1 card per row on phones, 2-3 on wider screens; a log card
+has a coloured left stripe for its event type). They are paged, always **10 cards per page** (one fixed size,
+`PAGE_SIZE` in `src/config.js`; there is no rows-per-page picker). Changing the search or a filter goes back to page 1, and a live list that shrinks keeps you on a valid
 page. On phones the page numbers collapse into *Previous · Page 3 of 12 · Next*. CSV exports still include **every** matching
 row, not just the visible page. The PDF preview has its own page navigator (previous / next, a "go to page" box and a live
 "Page 3 of 22" indicator), which matters for the all-records PDF.
@@ -78,8 +112,8 @@ row, not just the visible page. The PDF preview has its own page navigator (prev
 ## System logs (two people only)
 
 A **System logs** tab in the top bar shows who did what and when, newest first, updating live. It is visible **only** to
-`kevinmuindi10@gmail.com` and `kelvinmuindi10@gmail.com` (verified email). Members and the third admin
-(`itsmuindi10@gmail.com`) do not see the tab, and typing `/#/admin/logs` sends them back to the home page.
+`kevinmuindi10@gmail.com` and `kelvinmuindi10@gmail.com` (verified email). Members and the other three admins
+(`itsmuindi10@gmail.com`, `dmbithih@gmail.com`, `roymuli0015@gmail.com`) do not see the tab, and typing `/#/admin/logs` sends them back to the home page.
 
 * **Enforced server side.** The `systemLogs` collection in `firestore.rules` can be *read* only by `isLogViewer()`, so even a
   hand-made request from another account is refused. The tab and route guard in the app are just the visible half.
@@ -141,7 +175,7 @@ firebase use --add                    # pick your project, alias: default
 firebase deploy --only firestore:rules
 ```
 
-6. **Admins need no setup.** The three admin emails are written into `firestore.rules` (and `src/config.js`). Sign in with
+6. **Admins need no setup.** The five admin emails are written into `firestore.rules` (and `src/config.js`). Sign in with
    one of them (verified email) and the **All records** and **Users** tabs appear. To change the admins, edit the list in
    **both** files and run `firebase deploy --only firestore:rules`.
 

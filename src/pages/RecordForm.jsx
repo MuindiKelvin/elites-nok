@@ -4,7 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { friendlyError, getRecord, saveRecord } from '../services/records';
 import { getMemberSignature } from '../services/signatures';
-import { buildPayload, emptyChild, emptyForm, recordToForm, validateForm } from '../utils/validators';
+import { CAP_FULL_MESSAGE, getMemberCount, isFull } from '../services/members';
+import { DOC_NO_MAX_LENGTH, buildPayload, emptyChild, emptyForm, emptyParent, recordToForm, validateForm } from '../utils/validators';
 import { memberName } from '../utils/format';
 import { MAX_CHILDREN } from '../config';
 import { PageSpinner } from '../components/Guards';
@@ -48,8 +49,17 @@ export default function RecordForm({ admin = false }) {
     (async () => {
       try {
         // The saved signature is optional to read: if it cannot be read the member simply signs again.
-        const [r, saved] = await Promise.all([getRecord(targetUid), getMemberSignature(targetUid).catch(() => null)]);
+        const [r, saved, count] = await Promise.all([
+          getRecord(targetUid),
+          getMemberSignature(targetUid).catch(() => null),
+          admin ? Promise.resolve(null) : getMemberCount(),
+        ]);
         if (cancelled) return;
+        // Every place is taken and this member has never registered: the server would refuse the save, so say so up front.
+        if (!admin && !r && isFull(count)) {
+          setLoadError(CAP_FULL_MESSAGE);
+          return;
+        }
         setSig(saved?.dataUrl ? { dataUrl: saved.dataUrl, method: saved.method, updatedAt: saved.updatedAt, changed: false } : null);
         if (admin && (!r || r.status !== 'active')) {
           setLoadError('This record does not exist or has been deleted by the member.');
@@ -157,20 +167,49 @@ export default function RecordForm({ admin = false }) {
 
   const parentBlock = (key, title) => {
     const p = form[key];
+    const isFather = key === 'father';
+    const unavailable = isFather && p.status === 'unavailable';
+    const statusOptions = [
+      { value: 'alive', label: 'Alive' },
+      { value: 'deceased', label: 'Deceased' },
+      ...(isFather ? [{ value: 'unavailable', label: 'Unavailable (never known)' }] : []),
+    ];
+    const onStatus = (e) => {
+      const status = e.target.value;
+      if (status === 'unavailable') {
+        // Nothing about an unavailable father is asked or kept: wipe anything typed before and any pending errors.
+        setForm((f) => ({ ...f, [key]: { ...emptyParent(), status } }));
+        clearErrors((k) => k.startsWith(`${key}.`));
+      } else {
+        setVal(`${key}.status`, status);
+        clearErrors((k) => k.startsWith(`${key}.location`));
+      }
+    };
+    const statusField = (
+      <SelectField label="Status" required value={p.status} error={err(`${key}.status`)} options={statusOptions} onChange={onStatus} />
+    );
     return (
       <Card className="mb-3">
-        <Card.Header><i className={`bi ${key === 'father' ? 'bi-person' : 'bi-person-heart'} me-2`} />{title}</Card.Header>
+        <Card.Header><i className={`bi ${isFather ? 'bi-person' : 'bi-person-heart'} me-2`} />{title}</Card.Header>
         <Card.Body>
-          <Row className="g-3 mb-3">
-            <Col md={6}><TextField label="Full name" required value={p.name} error={err(`${key}.name`)} maxLength={80} onChange={on(`${key}.name`)} /></Col>
-            <Col md={3}>
-              <SelectField label="Status" required value={p.status} error={err(`${key}.status`)}
-                options={[{ value: 'alive', label: 'Alive' }, { value: 'deceased', label: 'Deceased' }]}
-                onChange={(e) => { setVal(`${key}.status`, e.target.value); clearErrors((k) => k.startsWith(`${key}.location`)); }} />
-            </Col>
-            <Col md={3}><TextField label="Phone (optional)" inputMode="tel" value={p.phone} error={err(`${key}.phone`)} maxLength={16} placeholder="0712 345 678" onChange={on(`${key}.phone`)} /></Col>
+          {/* The Status select keeps the same position in this row in both layouts, so it keeps keyboard focus when it changes. */}
+          <Row className={`g-3 ${unavailable ? 'align-items-end' : 'mb-3'}`}>
+            {!unavailable && <Col md={6}><TextField label="Full name" required value={p.name} error={err(`${key}.name`)} maxLength={80} onChange={on(`${key}.name`)} /></Col>}
+            <Col md={unavailable ? 4 : 3}>{statusField}</Col>
+            {unavailable ? (
+              <Col md={8}>
+                <div className="text-muted small">
+                  <i className="bi bi-info-circle me-1" />
+                  Your father will be recorded as unavailable. You do not need to enter any details about him.
+                </div>
+              </Col>
+            ) : (
+              <Col md={3}><TextField label="Phone (optional)" inputMode="tel" value={p.phone} error={err(`${key}.phone`)} maxLength={16} placeholder="0712 345 678" onChange={on(`${key}.phone`)} /></Col>
+            )}
           </Row>
-          <LocationFields label={p.status === 'deceased' ? 'Last known ' : ''} required={p.status === 'alive'} value={p.location} errors={locErrors(`${key}.location`)} onChange={setLocation(`${key}.location`)} />
+          {!unavailable && (
+            <LocationFields label={p.status === 'deceased' ? 'Last known ' : ''} required={p.status === 'alive'} value={p.location} errors={locErrors(`${key}.location`)} onChange={setLocation(`${key}.location`)} />
+          )}
         </Card.Body>
       </Card>
     );
@@ -201,7 +240,7 @@ export default function RecordForm({ admin = false }) {
         <Card.Body>
           <Row className="g-3">
             <Col md={5}><TextField label="Full name" required value={form.member.fullName} error={err('member.fullName')} maxLength={80} autoComplete="name" onChange={on('member.fullName')} /></Col>
-            <Col md={3}><TextField label="National ID no." required inputMode="numeric" value={form.member.idNumber} error={err('member.idNumber')} hint="7 or 8 digits" onChange={onDigits('member.idNumber', 8)} /></Col>
+            <Col md={3}><TextField label="National ID no." required inputMode="numeric" value={form.member.idNumber} error={err('member.idNumber')} hint="7 or 8 digits, as printed on the ID card" onChange={onDigits('member.idNumber', 8)} /></Col>
             <Col md={4}><TextField label="Phone" required inputMode="tel" value={form.member.phone} error={err('member.phone')} maxLength={16} placeholder="0712 345 678" autoComplete="tel" onChange={on('member.phone')} /></Col>
           </Row>
         </Card.Body>
@@ -220,7 +259,7 @@ export default function RecordForm({ admin = false }) {
           <Card.Body>
             <Row className="g-3 mb-3">
               <Col md={5}><TextField label="Full name" required value={form.wife.fullName} error={err('wife.fullName')} maxLength={80} onChange={on('wife.fullName')} /></Col>
-              <Col md={3}><TextField label="National ID no." required inputMode="numeric" value={form.wife.idNumber} error={err('wife.idNumber')} hint="7 or 8 digits" onChange={onDigits('wife.idNumber', 8)} /></Col>
+              <Col md={3}><TextField label="National ID no." required inputMode="numeric" value={form.wife.idNumber} error={err('wife.idNumber')} hint="7 or 8 digits, as printed on the ID card" onChange={onDigits('wife.idNumber', 8)} /></Col>
               <Col md={4}><TextField label="Phone (optional)" inputMode="tel" value={form.wife.phone} error={err('wife.phone')} maxLength={16} placeholder="0712 345 678" onChange={on('wife.phone')} /></Col>
             </Row>
             <LocationFields required value={form.wife.location} errors={locErrors('wife.location')} onChange={setLocation('wife.location')} />
@@ -252,7 +291,8 @@ export default function RecordForm({ admin = false }) {
                   </Col>
                   <Col md={6}>
                     <TextField label={c.docType === 'certificate' ? 'Birth certificate number' : 'Birth notification serial number'} required value={c.docNo}
-                      error={err(`children.${i}.docNo`)} maxLength={25} onChange={on(`children.${i}.docNo`)} />
+                      error={err(`children.${i}.docNo`)} maxLength={DOC_NO_MAX_LENGTH} onChange={on(`children.${i}.docNo`)}
+                      hint="Copy it exactly as printed on the document, e.g. 4829167 or BN/00123/22." />
                   </Col>
                 </Row>
               </div>

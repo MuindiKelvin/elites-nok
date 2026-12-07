@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Badge, Button, ButtonGroup, Card, Col, Form, InputGroup, Modal, Row, Spinner, Table } from 'react-bootstrap';
+import { Alert, Badge, Button, ButtonGroup, Card, Col, Form, InputGroup, Modal, Row, Spinner } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { removeUserData, setSuspended, subscribeAllProfiles } from '../services/profiles';
@@ -13,6 +13,7 @@ import Avatar from '../components/Avatar';
 import PdfPreviewModal from '../components/PdfPreviewModal';
 import AllRecordsPdf from '../components/AllRecordsPdf';
 import VerifiedBadge from '../components/VerifiedBadge';
+import CardGrid, { Fact } from '../components/CardGrid';
 import Pager from '../components/Pager';
 import { usePagination } from '../hooks/usePagination';
 
@@ -113,7 +114,7 @@ export default function AdminUsers() {
   }, [rows, query, filter]);
 
   const listRef = useRef(null);
-  const pager = usePagination(filtered, { initialSize: 10, resetKey: `${query}|${filter}` });
+  const pager = usePagination(filtered, { resetKey: `${query}|${filter}` });
 
   if (rows === null) {
     return <div className="d-flex justify-content-center py-5"><Spinner animation="border" variant="primary" /></div>;
@@ -169,7 +170,7 @@ export default function AdminUsers() {
     const active = u.record?.status === 'active';
     const busy = busyId === u.uid;
     return (
-      <div className="d-flex flex-wrap gap-2 justify-content-md-end">
+      <div className="data-card-actions">
         <ButtonGroup size="sm">
           <Button variant="outline-primary" title="Preview PDF" aria-label="Preview PDF" disabled={!active} onClick={() => setPreview(u.record)}><i className="bi bi-eye" /></Button>
           <Button variant="outline-primary" title="Download PDF" aria-label="Download PDF" disabled={!active || busy}
@@ -235,58 +236,30 @@ export default function AdminUsers() {
           </Row>
         </Card.Header>
 
-        {/* Tablet / desktop: table */}
-        <div className="table-responsive d-none d-md-block">
-          <Table hover className="mb-0">
-            <thead>
-              <tr><th>User</th><th>Status</th><th>Record</th><th>Joined</th><th>Last sign-in</th><th className="text-end">Actions</th></tr>
-            </thead>
-            <tbody>
-              {filtered.length === 0 && <tr><td colSpan={6} className="text-center text-muted py-4">No users match.</td></tr>}
-              {pager.pageItems.map((u) => (
-                <tr key={u.uid} className={u.suspended ? 'text-muted' : ''}>
-                  <td>
-                    <div className="d-flex align-items-center gap-2">
-                      <Avatar name={u.name} email={u.email} photoURL={u.photoURL} size={36} />
-                      <div className="min-w-0">
-                        <div className="fw-medium">{u.name || '—'}</div>
-                        <div className="small text-muted text-break">
-                          {u.email}{u.provider && <i className={`bi ${u.provider === 'google' ? 'bi-google' : 'bi-envelope'} ms-2`} title={u.provider === 'google' ? 'Google sign-in' : 'Email and password'} />}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td><StatusBadges u={u} /></td>
-                  <td><RecordBadge u={u} /></td>
-                  <td className="small">{formatDateTime(u.createdAt)}</td>
-                  <td className="small">{u.hasProfile ? formatDateTime(u.lastLoginAt) : 'Not since update'}</td>
-                  <td className="table-actions">{actions(u)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        </div>
-
-        {/* Phones: cards */}
-        <div className="d-md-none p-2 d-grid gap-2">
-          {filtered.length === 0 && <div className="text-center text-muted py-3">No users match.</div>}
+        <CardGrid empty={filtered.length === 0 ? 'No users match.' : null}>
           {pager.pageItems.map((u) => (
-            <div key={u.uid} className="user-card">
-              <div className="d-flex align-items-center gap-2 mb-2">
+            <div key={u.uid} className={`user-card data-card${u.suspended ? ' is-muted' : ''}`}>
+              <div className="d-flex align-items-center gap-2">
                 <Avatar name={u.name} email={u.email} photoURL={u.photoURL} size={40} />
                 <div style={{ minWidth: 0 }}>
                   <div className="fw-medium text-break">{u.name || '—'}</div>
-                  <div className="small text-muted text-break">{u.email}</div>
+                  <div className="small text-muted text-break">
+                    {u.email}{u.provider && <i className={`bi ${u.provider === 'google' ? 'bi-google' : 'bi-envelope'} ms-2`} title={u.provider === 'google' ? 'Google sign-in' : 'Email and password'} />}
+                  </div>
                 </div>
               </div>
-              <div className="d-flex flex-wrap gap-1 mb-2"><StatusBadges u={u} /><RecordBadge u={u} /></div>
-              <div className="small text-muted mb-2">
-                Joined {formatDateTime(u.createdAt)} · Last sign-in {u.hasProfile ? formatDateTime(u.lastLoginAt) : 'not since update'}
+
+              <div className="d-flex flex-wrap gap-1"><StatusBadges u={u} /><RecordBadge u={u} /></div>
+
+              <div className="facts">
+                <Fact label="Joined">{formatDateTime(u.createdAt)}</Fact>
+                <Fact label="Last sign-in">{u.hasProfile ? formatDateTime(u.lastLoginAt) : 'Not since update'}</Fact>
               </div>
+
               {actions(u)}
             </div>
           ))}
-        </div>
+        </CardGrid>
         <Pager {...pager} noun={filtered.length === 1 ? 'user' : 'users'} scrollRef={listRef} />
       </Card>
 

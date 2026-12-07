@@ -6,6 +6,9 @@ export function formatLocation(loc) {
   return [loc.area, place].filter(Boolean).join(', ');
 }
 
+/** A father the member never knew: no details are recorded for him (see validators.js). */
+export const isUnavailable = (parent) => parent?.status === 'unavailable';
+
 export function toDate(value) {
   if (!value) return null;
   if (typeof value.toDate === 'function') return value.toDate();

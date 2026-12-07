@@ -10,18 +10,20 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
-    // The three administrators. Keep this list identical to ADMIN_EMAILS in src/config.js.
+    // The five administrators. Keep this list identical to ADMIN_EMAILS in src/config.js.
     function isAdmin() {
       return signedIn()
         && request.auth.token.email.lower() in [
           'kevinmuindi10@gmail.com',
           'kelvinmuindi10@gmail.com',
-          'itsmuindi10@gmail.com'
+          'itsmuindi10@gmail.com',
+          'dmbithih@gmail.com',
+          'roymuli0015@gmail.com'
         ];
     }
 
     // The ONLY two people who may read System logs. Keep identical to LOG_VIEWER_EMAILS in src/config.js.
-    // (Deliberately narrower than isAdmin(): the third admin cannot read the logs.)
+    // (Deliberately narrower than isAdmin(): the other three admins cannot read the logs.)
     function isLogViewer() {
       return signedIn()
         && request.auth.token.email.lower() in [
@@ -34,6 +36,12 @@ service cloud.firestore {
     function notSuspended() {
       return !exists(/databases/$(database)/documents/users/$(request.auth.uid))
         || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('suspended', false) != true;
+    }
+
+    // Maximum number of members (people who have a next of kin record). Keep identical to MEMBER_CAP in src/config.js.
+    // Rules cannot count documents, so the number of records is kept in counters/members (see the bottom of this file).
+    function memberCap() {
+      return 22;
     }
 
     // ---------- user profiles (document id = the user's UID; the email is the username) ----------
@@ -179,9 +187,15 @@ service cloud.firestore {
           && d.status == 'active'
           && d.member is map && d.father is map && d.mother is map
           && d.member.fullName is string && d.member.fullName.size() >= 3 && d.member.fullName.size() <= 80
-          && d.member.idNumber is string && d.member.idNumber.matches('^[0-9]{7,8}$')
+          && d.member.idNumber is string && d.member.idNumber.matches('^[1-9][0-9]{6,7}$')
           && d.father.name is string && d.father.name.size() <= 80
           && d.mother.name is string && d.mother.name.size() <= 80
+          && d.father.status in ['alive', 'deceased', 'unavailable']
+          && d.mother.status in ['alive', 'deceased']
+          // A father who is unavailable (the member never knew him) carries NO details at all: nothing can be stored for him.
+          && (d.father.status != 'unavailable'
+              || (d.father.name == '' && d.father.phone == ''
+                  && d.father.location.county == '' && d.father.location.area == ''))
           && d.hasWife is bool
           && ((d.hasWife == true && d.wife is map) || (d.hasWife == false && d.wife == null))
           && d.children is list && d.children.size() <= 15
@@ -254,12 +268,47 @@ service cloud.firestore {
         && request.resource.data.maxEdits == 3
         && request.resource.data.maxDeletes == 1
         && request.resource.data.createdAt == request.time
-        && signedAfter();
+        && signedAfter()
+        // The member limit: the counter must exist, and this same write (transaction) must raise it by exactly one,
+        // to no more than the cap. The 23rd registration therefore cannot be stored.
+        && exists(/databases/$(database)/documents/counters/members)
+        && getAfter(/databases/$(database)/documents/counters/members).data.count
+             == get(/databases/$(database)/documents/counters/members).data.count + 1
+        && getAfter(/databases/$(database)/documents/counters/members).data.count <= memberCap();
 
       allow update: if signedIn() && ((request.auth.uid == uid && notSuspended() && ownerMayUpdate()) || isAdmin());
 
       // Only admins can remove a record completely (members use the counted "delete" above).
       allow delete: if isAdmin();
+    }
+
+    // ---------- member counter (how many next of kin records exist; enforces the member limit) ----------
+    // One document, counters/members = { count, updatedAt }. It counts every document in /nextOfKin (a member who deleted
+    // their record keeps a stub and still holds their place; registering again does not use a second place).
+    //  - Members may only raise it by exactly one, in the same transaction that creates their FIRST record, never above the cap.
+    //  - Admins may set it (this is how it is created, kept in step when they remove a record, and re-synced).
+    match /counters/{docId} {
+
+      function validCounter(d) {
+        return d.keys().hasOnly(['count', 'updatedAt'])
+          && d.keys().hasAll(['count', 'updatedAt'])
+          && d.count is int && d.count >= 0
+          && d.updatedAt == request.time;
+      }
+
+      allow read: if signedIn() && docId == 'members';
+
+      allow create: if isAdmin() && docId == 'members' && validCounter(request.resource.data);
+
+      allow update: if docId == 'members' && validCounter(request.resource.data)
+        && (isAdmin()
+            || (signedIn() && notSuspended()
+                && !exists(/databases/$(database)/documents/nextOfKin/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/nextOfKin/$(request.auth.uid))
+                && request.resource.data.count == resource.data.count + 1
+                && request.resource.data.count <= memberCap()));
+
+      allow delete: if false;
     }
   }
 }

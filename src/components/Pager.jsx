@@ -1,13 +1,13 @@
-import { Form, Pagination } from 'react-bootstrap';
-import { PAGE_SIZES, pageWindow } from '../utils/paginate';
+import { Pagination } from 'react-bootstrap';
+import { pageWindow } from '../utils/paginate';
 
 /**
- * Footer bar for a paginated list: "Showing 11–20 of 57", a rows-per-page picker and the page buttons.
+ * Footer bar for a paginated list: "Showing 11–20 of 57" and the page buttons (the page size is fixed at 10, see PAGE_SIZE in config.js).
  * Use it with usePagination():  <Pager {...pager} noun="records" scrollRef={cardRef} />
  *  - scrollRef: after changing page the list scrolls back into view when its top has moved off screen.
  * On phones the page numbers collapse into  Previous · Page 3 of 12 · Next.
  */
-export default function Pager({ page, pages, size, total, from, to, setPage, setSize, noun = 'items', sizes = PAGE_SIZES, scrollRef }) {
+export default function Pager({ page, pages, total, from, to, setPage, noun = 'items', scrollRef }) {
   if (!total) return null;
 
   const go = (p) => {
@@ -25,15 +25,6 @@ export default function Pager({ page, pages, size, total, from, to, setPage, set
       <div className="small text-muted" aria-live="polite">Showing {from}–{to} of {total} {noun}</div>
 
       <div className="d-flex flex-wrap align-items-center justify-content-end gap-3">
-        {total > sizes[0] && (
-          <label className="d-flex align-items-center gap-2 small text-muted mb-0">
-            <span className="text-nowrap">Rows per page</span>
-            <Form.Select size="sm" value={size} onChange={(e) => setSize(Number(e.target.value))} style={{ width: 'auto' }} aria-label="Rows per page">
-              {sizes.map((n) => <option key={n} value={n}>{n}</option>)}
-            </Form.Select>
-          </label>
-        )}
-
         {pages > 1 && (
           <>
             {/* tablet / desktop: numbered buttons */}

@@ -11,6 +11,7 @@ import QuotaMeter from '../components/QuotaMeter';
 import RecordSummary from '../components/RecordSummary';
 import SignatureField from '../components/SignatureField';
 import { getMemberSignature } from '../services/signatures';
+import { CAP_FULL_MESSAGE, getMemberCount, isFull } from '../services/members';
 import { LIMITS } from '../config';
 
 export default function Dashboard() {
@@ -20,6 +21,7 @@ export default function Dashboard() {
   const [flash, setFlash] = useState(location.state?.flash || '');
   const [record, setRecord] = useState(undefined); // undefined = still loading
   const [error, setError] = useState('');
+  const [full, setFull] = useState(false); // every place is taken and this member has no record
   const [showPreview, setShowPreview] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [understood, setUnderstood] = useState(false);
@@ -33,7 +35,10 @@ export default function Dashboard() {
 
   const load = useCallback(async () => {
     try {
-      setRecord(await getRecord(user.uid));
+      const r = await getRecord(user.uid);
+      // A member with no record at all (never registered) cannot register once every place is taken.
+      setFull(!r && isFull(await getMemberCount()));
+      setRecord(r);
     } catch (err) {
       setError(friendlyError(err));
       setRecord(null);
@@ -99,8 +104,10 @@ export default function Dashboard() {
               Record your parents, your wife and your children so the group can support you under the welfare provisions of the constitution.
               {record && ` Your edit and deletion counts carry over (${record.editCount} of ${record.maxEdits} edits and ${record.deleteCount} of ${record.maxDeletes} deletions used).`}
             </p>
-            <Link to="/record" className="btn btn-primary btn-lg"><i className="bi bi-plus-circle me-2" />Register next of kin</Link>
-            {!record && (
+            {full
+              ? <Alert variant="warning" className="mx-auto mb-0" style={{ maxWidth: 520 }}><i className="bi bi-lock me-2" />{CAP_FULL_MESSAGE}</Alert>
+              : <Link to="/record" className="btn btn-primary btn-lg"><i className="bi bi-plus-circle me-2" />Register next of kin</Link>}
+            {!record && !full && (
               <p className="small text-muted mt-3 mb-0">
                 You sign the form on the registration page. After registering you can edit the record up to {LIMITS.maxEdits} times and delete it {LIMITS.maxDeletes} time.
               </p>

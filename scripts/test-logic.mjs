@@ -1,7 +1,7 @@
 // Run with: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildPayload, emptyForm, normalizePhone, validateForm, recordToForm } from '../src/utils/validators.js';
+import { buildPayload, checkDocNo, checkNationalId, emptyForm, normalizePhone, validateForm, recordToForm } from '../src/utils/validators.js';
 import { buildRecordPdf, recordFileName } from '../src/utils/pdf.js';
 import { buildAllRecordsPdf } from '../src/utils/pdfAll.js';
 import { formatLocation, formatIsoDate, allRecordsFileName, shortName } from '../src/utils/format.js';
@@ -9,21 +9,21 @@ import { ADMIN_EMAILS, LOG_VIEWER_EMAILS, isAdminEmail, isLogViewerEmail } from 
 import { LOG_ACTIONS, LOG_CATEGORIES, aboutText, logAbout, nameDirectory } from '../src/utils/logActions.js';
 import { csvCell, toCsv } from '../src/utils/csv.js';
 import { pngSize, isSignatureDataUrl } from '../src/utils/signature.js';
-import { PAGE_SIZES, clampPage, pageCount, pageRange, pageSlice, pageWindow } from '../src/utils/paginate.js';
-import { WATERMARK } from '../src/config.js';
+import { PAGE_SIZE, clampPage, pageCount, pageRange, pageSlice, pageWindow } from '../src/utils/paginate.js';
+import { WATERMARK, MEMBER_CAP } from '../src/config.js';
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed += 1; console.log('  ok -', name); };
 
 const validForm = () => {
   const f = emptyForm();
-  f.member = { fullName: 'Kelvin Muindi', idNumber: '12345678', phone: '0712 345 678' };
+  f.member = { fullName: 'Kelvin Muindi', idNumber: '31842957', phone: '0712 345 678' };
   f.father = { name: 'Joseph Muindi', status: 'alive', location: { county: 'Kitui', area: 'Mwingi' }, phone: '' };
   f.mother = { name: "Mary Mwende N'duku", status: 'deceased', location: { county: '', area: '' }, phone: '' };
   f.hasWife = true;
-  f.wife = { fullName: 'Grace Mutheu', idNumber: '23456789', phone: '+254722111222', location: { county: 'Nairobi', area: 'Embakasi' } };
+  f.wife = { fullName: 'Grace Mutheu', idNumber: '27591364', phone: '+254722111222', location: { county: 'Nairobi', area: 'Embakasi' } };
   f.children = [
-    { name: 'Brian Kelvin', dob: '2019-03-05', docType: 'certificate', docNo: '1234567' },
+    { name: 'Brian Kelvin', dob: '2019-03-05', docType: 'certificate', docNo: '4829167' },
     { name: 'Faith Kelvin', dob: '2022-11-20', docType: 'notification', docNo: 'bn/00123/22' },
   ];
   return f;
@@ -69,14 +69,99 @@ test('deceased parent may omit location; alive parent may not', () => {
   f.father.status = 'alive';
   assert.ok(validateForm(f)['father.location.county']);
 });
+test('unavailable father: nothing about him is required, even when fields are blank', () => {
+  const f = validForm(); f.father = { name: '', status: 'unavailable', location: { county: '', area: '' }, phone: '' };
+  assert.deepEqual(validateForm(f), {});
+  // the rest of the form is still validated
+  f.mother.name = '';
+  assert.ok(validateForm(f)['mother.name']);
+});
+test('unavailable father: leftover or invalid father input is ignored and never stored', () => {
+  const f = validForm();
+  f.father = { name: '1', status: 'unavailable', location: { county: 'Nowhere', area: 'x' }, phone: 'abc' };
+  assert.deepEqual(validateForm(f), {}, 'stale invalid values must not block saving');
+  assert.deepEqual(buildPayload(f).father, { name: '', status: 'unavailable', location: { county: '', area: '' }, phone: '' });
+  f.father = { name: 'Joseph Muindi', status: 'unavailable', location: { county: 'Kitui', area: 'Mwingi' }, phone: '0712345678' };
+  assert.deepEqual(buildPayload(f).father, { name: '', status: 'unavailable', location: { county: '', area: '' }, phone: '' });
+});
+test('unavailable applies to the father only: a mother cannot be unavailable', () => {
+  const f = validForm(); f.mother = { name: '', status: 'unavailable', location: { county: '', area: '' }, phone: '' };
+  const e = validateForm(f);
+  assert.ok(e['mother.status'] && e['mother.name']);
+  f.mother = validForm().mother; f.father.status = 'unknown';
+  assert.ok(validateForm(f)['father.status']);
+});
+test('switching a father back from unavailable to alive requires the details again', () => {
+  const f = validForm(); f.father = { name: '', status: 'unavailable', location: { county: '', area: '' }, phone: '' };
+  f.father.status = 'alive';
+  const e = validateForm(f);
+  assert.ok(e['father.name'] && e['father.location.county'] && e['father.location.area']);
+});
+test('unavailable father round-trips through the saved record and back into the form', () => {
+  const f = validForm(); f.father = { name: '', status: 'unavailable', location: { county: '', area: '' }, phone: '' };
+  const rec = { status: 'active', ...buildPayload(f) };
+  const back = recordToForm(rec);
+  assert.equal(back.father.status, 'unavailable');
+  assert.deepEqual(validateForm(back), {});
+  assert.deepEqual(buildPayload(back).father, rec.father);
+});
+test('existing records (alive / deceased fathers) are unchanged by the new status', () => {
+  const p = buildPayload(validForm());
+  assert.deepEqual(p.father, { name: 'Joseph Muindi', status: 'alive', location: { county: 'Kitui', area: 'Mwingi' }, phone: '' });
+});
 test('children: future dob, missing number and duplicates are rejected', () => {
   const f = validForm();
   f.children[0].dob = '2999-01-01';
-  f.children[1].docNo = '1234567';
+  f.children[1].docNo = '4829167';
   const e = validateForm(f);
   assert.ok(e['children.0.dob']);
   assert.ok(e['children.1.docNo']);
   f.children[0].dob = '2019-03-05'; f.children[1].docNo = '';
+  assert.ok(validateForm(f)['children.1.docNo']);
+});
+test('national ID: real-looking 7 and 8 digit numbers are accepted', () => {
+  for (const n of ['31842957', '27591364', '1234568', '4829167', '10000231', '23456780', '39871206', ' 31842957 ']) assert.equal(checkNationalId(n), null, n);
+});
+test('national ID: unrealistic numbers are rejected', () => {
+  const bad = ['', '   ', '0', '123456', '123456789', '1234567A', '1234 5678', '12.34567', '-3184295', '+3184295', '00000000', '0000000', '01234567', '03184295',
+    '11111111', '9999999', '12345678', '1234567', '23456789', '87654321', '7654321', '89012345', '12341234', '12121212', '1212121', '11000000', '10101010'];
+  for (const n of bad) assert.ok(checkNationalId(n), `should reject "${n}"`);
+});
+test('national ID: member and wife are both checked, with the field named in the message', () => {
+  const f = validForm();
+  f.member.idNumber = '00000000'; f.wife.idNumber = '12345678';
+  const e = validateForm(f);
+  assert.ok(e['member.idNumber'] && e['wife.idNumber']);
+  f.member.idNumber = ''; assert.match(validateForm(f)['member.idNumber'], /Your ID number is required/);
+  f.member.idNumber = '31842957'; f.wife.idNumber = '31842957';
+  assert.match(validateForm(f)['wife.idNumber'], /same as your own/);
+  f.hasWife = false; f.wife.idNumber = '00000000';
+  assert.equal(validateForm(f)['wife.idNumber'], undefined);
+});
+test('document number: realistic certificate and notification numbers are accepted', () => {
+  for (const n of ['4829167', '1502001', '8335001', 'A482916', 'bn/00123/22', 'BN-0012-22', '1234/2019', '0048291', '123/2019/45', '1500000', '203987456']) {
+    assert.equal(checkDocNo(n), null, n);
+  }
+});
+test('document number: unrealistic numbers are rejected', () => {
+  const bad = ['', '   ', '0', '123', '1234', '0000000', '1111111', '9999999', '1234567', '12345', '0123456', '7654321', '8901234', '123123123', '121212', '1100000',
+    'N/A', 'NONE', 'TEST', 'UNKNOWN', 'ABCDEFGH', 'ABCDEFGH12345', '////', '--', 'BN//123/22', '/4829167', '4829167/', '-4829167', '4829 167', '48.29167', '4829167#', 'BN/00000/22',
+    '1'.repeat(15), '48291674829167482916748', '4829167482916748291674829'];
+  for (const n of bad) assert.ok(checkDocNo(n), `should reject "${n}"`);
+});
+test('document number: rejected in the form, the message shows against the right child, and the check ignores surrounding spaces', () => {
+  const f = validForm();
+  f.children[0].docNo = '1111111';
+  f.children[1].docNo = 'N/A';
+  const e = validateForm(f);
+  assert.ok(e['children.0.docNo']);
+  assert.ok(e['children.1.docNo']);
+  f.children[0].docNo = '  4829167  '; f.children[1].docNo = ' BN/00123/22 ';
+  assert.deepEqual(validateForm(f), {});
+});
+test('document number: duplicates are still caught case-insensitively', () => {
+  const f = validForm();
+  f.children[0].docNo = 'bn/00123/22';
   assert.ok(validateForm(f)['children.1.docNo']);
 });
 test('payload is normalised and counts children', () => {
@@ -167,14 +252,30 @@ test('pdf builds with no wife, no children, no logo', () => {
   const doc = buildRecordPdf({ status: 'active', ownerId: 'x', ownerEmail: 'a@b.c', ...buildPayload(f), createdAt: now, updatedAt: now });
   assert.ok(doc.output('arraybuffer').byteLength > 1000);
 });
+test('pdf: an unavailable father prints one "never known" line and no father details', () => {
+  const f = validForm(); f.father = { name: '', status: 'unavailable', location: { county: '', area: '' }, phone: '' };
+  const doc = buildRecordPdf({ status: 'active', ownerId: 'x', ownerEmail: 'a@b.c', ...buildPayload(f), createdAt: now, updatedAt: now });
+  const text = doc.output();
+  assert.ok(text.includes('Unavailable \\(never known\\). No details recorded.'), 'PDF strings escape ( and )');
+  assert.ok(!text.includes('Joseph Muindi'));
+  assert.ok(text.includes("Mary Mwende N'duku"), 'the mother is still printed');
+  assert.equal(doc.getNumberOfPages(), 1);
+});
 test('file name is safe', () => assert.equal(recordFileName(record(0)), 'Elites_NextOfKin_Kelvin_Muindi.pdf'));
 
 console.log('admins & csv');
-test('exactly three admins, matched case-insensitively', () => {
-  assert.equal(ADMIN_EMAILS.length, 3);
+test('exactly five admins, matched case-insensitively', () => {
+  assert.equal(ADMIN_EMAILS.length, 5);
+  assert.equal(new Set(ADMIN_EMAILS).size, 5, 'no duplicates');
   assert.ok(isAdminEmail('kevinmuindi10@gmail.com'));
   assert.ok(isAdminEmail(' KelvinMuindi10@Gmail.com '));
   assert.ok(isAdminEmail('itsmuindi10@gmail.com'));
+  assert.ok(isAdminEmail('dmbithih@gmail.com'));
+  assert.ok(isAdminEmail(' DMBithih@Gmail.com '));
+  assert.ok(isAdminEmail('roymuli0015@gmail.com'));
+  assert.ok(isAdminEmail('ROYMULI0015@GMAIL.COM'));
+  assert.ok(!isAdminEmail('dmbithih@gmail.com.evil.com'));
+  assert.ok(!isAdminEmail('roymuli0015@gmail.org'));
   assert.ok(!isAdminEmail('someone@gmail.com'));
   assert.ok(!isAdminEmail(''));
   assert.ok(!isAdminEmail(undefined));
@@ -215,6 +316,12 @@ test('one page for the directory + one per active member (+1 when someone delete
   const withDeleted = [...recs, { id: 'x', ownerId: 'x', ownerEmail: 'gone@example.com', ownerName: 'Gone Member', status: 'deleted', editCount: 1, deleteCount: 1, maxEdits: 3, maxDeletes: 1 }];
   assert.equal(buildAllRecordsPdf(withDeleted).getNumberOfPages(), 5);
 });
+test('all-records pdf: an unavailable father is handled and adds no pages', () => {
+  const r = fakeRecord(1, 2); r.father = { name: '', status: 'unavailable', location: { county: '', area: '' }, phone: '' };
+  const doc = buildAllRecordsPdf([r, fakeRecord(2, 1)]);
+  assert.equal(doc.getNumberOfPages(), 3);
+  assert.ok(doc.output().includes('Unavailable \\(never known\\)'));
+});
 test('works with no records at all', () => assert.equal(buildAllRecordsPdf([]).getNumberOfPages(), 1));
 test('file name carries the date', () => assert.equal(allRecordsFileName(new Date(2026, 11, 7)), 'Elites_NextOfKin_Register_2026-12-07.pdf'));
 
@@ -223,9 +330,11 @@ test('System logs viewers are exactly kevinmuindi10@gmail.com and kelvinmuindi10
   assert.deepEqual([...LOG_VIEWER_EMAILS].sort(), ['kelvinmuindi10@gmail.com', 'kevinmuindi10@gmail.com']);
   assert.deepEqual(emailsIn(ruleFn('isLogViewer')), [...LOG_VIEWER_EMAILS].sort());
 });
-test('the third admin and ordinary members cannot see System logs', () => {
-  assert.equal(isAdminEmail('itsmuindi10@gmail.com'), true);
-  assert.equal(isLogViewerEmail('itsmuindi10@gmail.com'), false);
+test('the other three admins and ordinary members cannot see System logs', () => {
+  for (const e of ['itsmuindi10@gmail.com', 'dmbithih@gmail.com', 'roymuli0015@gmail.com']) {
+    assert.equal(isAdminEmail(e), true, e);
+    assert.equal(isLogViewerEmail(e), false, e);
+  }
   assert.equal(isLogViewerEmail('someone@example.com'), false);
   assert.equal(isLogViewerEmail(''), false);
   assert.equal(isLogViewerEmail(undefined), false);
@@ -300,7 +409,38 @@ test('page buttons: always the first and last page, current page visible, 7 slot
       assert.deepEqual(w.filter((n) => n !== '…'), [...w.filter((n) => n !== '…')].sort((a, b) => a - b));
     }
   }
-  assert.ok(PAGE_SIZES.includes(10) && PAGE_SIZES.includes(25));
+  assert.equal(PAGE_SIZE, 10);
+});
+test('pagination is fixed at 10 records per view: the helpers default to it', () => {
+  assert.equal(pageCount(10), 1);
+  assert.equal(pageCount(11), 2);
+  assert.equal(pageCount(95), 10);
+  assert.equal(pageSlice(Array.from({ length: 25 }, (_, i) => i), 2).length, 10);
+  assert.equal(pageSlice(Array.from({ length: 25 }, (_, i) => i), 3).length, 5);
+  assert.deepEqual(pageRange(2, 25), { from: 11, to: 20 });
+});
+test('every paginated screen uses the fixed size; no rows-per-page picker or custom size is left', () => {
+  const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+  for (const f of ['../src/pages/AdminDashboard.jsx', '../src/pages/AdminUsers.jsx', '../src/pages/SystemLogs.jsx']) {
+    const src = read(f);
+    assert.ok(src.includes('usePagination('), f);
+    assert.ok(!/initialSize|setSize/.test(src), `${f} must not set its own page size`);
+  }
+  assert.ok(!/Rows per page|setSize|PAGE_SIZES/.test(read('../src/components/Pager.jsx')), 'Pager has no size picker');
+  assert.ok(!/initialSize|setSize/.test(read('../src/hooks/usePagination.js')), 'hook has no size state');
+});
+test('maximum members is 22', () => assert.equal(MEMBER_CAP, 22));
+test('All records, Users and System logs are card lists (no table), still paged 10 at a time', () => {
+  const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+  for (const f of ['../src/pages/AdminDashboard.jsx', '../src/pages/AdminUsers.jsx', '../src/pages/SystemLogs.jsx']) {
+    const src = read(f);
+    assert.ok(!/<Table\b|<table\b|table-responsive/.test(src), `${f} must not render a table`);
+    assert.ok(src.includes('<CardGrid') && src.includes('pager.pageItems.map'), `${f} renders pager.pageItems as cards`);
+    assert.equal((src.match(/pager\.pageItems\.map/g) || []).length, 1, `${f}: one card layout only (no second phone layout)`);
+    assert.ok(src.includes('<Pager {...pager}'), `${f} keeps the pager`);
+  }
+  const card = read('../src/components/CardGrid.jsx');
+  assert.ok(card.includes("isBlank") && !/children \|\| '—'/.test(card), 'a value of 0 must show as 0, not as a dash');
 });
 
 console.log('watermark');
@@ -359,10 +499,65 @@ test('record PDF: declaration and signatures stay on the first page up to 5 chil
     assert.equal(buildRecordPdf(rec, { signatures: sigs }).getNumberOfPages(), 1, `${n} children`);
   }
 });
+test('firestore.rules: an unavailable father must be stored empty; only the father may be unavailable', () => {
+  const block = rulesText.slice(rulesText.indexOf('function validActive('), rulesText.indexOf('function validStub('));
+  assert.ok(block.includes("d.father.status in ['alive', 'deceased', 'unavailable']"));
+  assert.ok(block.includes("d.mother.status in ['alive', 'deceased']"));
+  assert.ok(!/d\.mother\.status in \[[^\]]*unavailable/.test(block), 'mother must not accept unavailable');
+  assert.ok(block.includes("d.father.status != 'unavailable'"));
+  for (const field of ["d.father.name == ''", "d.father.phone == ''", "d.father.location.county == ''", "d.father.location.area == ''"]) {
+    assert.ok(block.includes(field), field);
+  }
+});
 test('firestore.rules: Secretary signature is admin-only to read', () => {
   const block = rulesText.slice(rulesText.indexOf('match /settings/'), rulesText.indexOf('// ---------- next of kin records'));
   assert.ok(/allow read: if isAdmin\(\) && docId == 'secretary';/.test(block));
   assert.ok(!/allow read:[^\n]*notSuspended/.test(block), 'members must not be able to read it');
+});
+test('member cap in config.js matches memberCap() in firestore.rules', () => {
+  const m = ruleFn('memberCap').match(/return\s+(\d+)\s*;/);
+  assert.ok(m, 'memberCap() must return a number');
+  assert.equal(Number(m[1]), MEMBER_CAP);
+});
+test('firestore.rules: first registration must raise the member counter by exactly one, within the cap', () => {
+  const block = rulesText.slice(rulesText.indexOf('match /nextOfKin/'), rulesText.indexOf('match /counters/'));
+  const create = block.slice(block.indexOf('allow create:'), block.indexOf('allow update:'));
+  assert.ok(/exists\(\/databases\/\$\(database\)\/documents\/counters\/members\)/.test(create), 'counter must exist');
+  const P = '/databases/\\$\\(database\\)/documents/counters/members';
+  assert.ok(new RegExp(`getAfter\\(${P}\\)\\.data\\.count\\s*==\\s*get\\(${P}\\)\\.data\\.count \\+ 1`).test(create), 'exactly +1');
+  assert.ok(new RegExp(`getAfter\\(${P}\\)\\.data\\.count <= memberCap\\(\\)`).test(create), 'within the cap');
+  const upd = block.slice(block.indexOf('allow update:'), block.indexOf('allow delete:'));
+  assert.ok(!upd.includes('counters/members'), 'editing / deleting / re-registering never touches the counter');
+});
+test('firestore.rules: a member may only raise the counter by one while creating their first record; admins may set it', () => {
+  const block = rulesText.slice(rulesText.indexOf('match /counters/'));
+  assert.ok(/allow read: if signedIn\(\) && docId == 'members';/.test(block));
+  assert.ok(/allow create: if isAdmin\(\) && docId == 'members'/.test(block), 'only an admin creates the counter');
+  assert.ok(/allow delete: if false;/.test(block), 'the counter is never deleted');
+  const upd = block.slice(block.indexOf('allow update:'), block.indexOf('allow delete:'));
+  for (const need of [
+    '!exists(/databases/$(database)/documents/nextOfKin/$(request.auth.uid))',
+    'existsAfter(/databases/$(database)/documents/nextOfKin/$(request.auth.uid))',
+    'request.resource.data.count == resource.data.count + 1',
+    'request.resource.data.count <= memberCap()',
+    'isAdmin()',
+  ]) assert.ok(upd.includes(need), need);
+});
+test('the app claims a place only when a member creates their first record, in the same transaction', () => {
+  const svc = fs.readFileSync(new URL('../src/services/members.js', import.meta.url), 'utf8');
+  assert.ok(/count >= MEMBER_CAP\) throw new MemberCapError/.test(svc), 'client refuses when full');
+  assert.ok(/tx\.update\(counterRef\(\), \{ count: count \+ 1, updatedAt: serverTimestamp\(\) \}\)/.test(svc));
+  const rec = fs.readFileSync(new URL('../src/services/records.js', import.meta.url), 'utf8');
+  const create = rec.slice(rec.indexOf('if (!snap.exists()) {'), rec.indexOf('const old = snap.data();'));
+  assert.ok(create.includes('await claimPlace(tx)') && create.indexOf('claimPlace') < create.indexOf('tx.set(ref'), 'counter is claimed before the record is written, in the same transaction');
+  const re = rec.slice(rec.indexOf("if (old.status === 'deleted')"), rec.indexOf('if (asAdmin) {\n      tx.set'));
+  assert.ok(!re.includes('claimPlace'), 're-registering after a member delete does not use a second place');
+});
+test('removing a record as admin gives the place back (record delete and user removal)', () => {
+  const rec = fs.readFileSync(new URL('../src/services/records.js', import.meta.url), 'utf8');
+  const prof = fs.readFileSync(new URL('../src/services/profiles.js', import.meta.url), 'utf8');
+  assert.ok(/tx\.delete\(recordRef\(uid\)\);\s*releasePlace\(tx, counter\)/.test(rec));
+  assert.ok(/if \(record\.exists\(\)\) releasePlace\(tx, counter\)/.test(prof));
 });
 test('firestore.rules: a member cannot create, edit or re-register a record without a signature', () => {
   const block = rulesText.slice(rulesText.indexOf('match /nextOfKin/'));

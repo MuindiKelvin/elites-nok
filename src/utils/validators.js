@@ -3,7 +3,18 @@ import { MAX_CHILDREN } from '../config';
 
 const NAME_RE = /^[\p{L}][\p{L}\s'.\-]{1,79}$/u;
 const ID_RE = /^\d{7,8}$/;
-const DOC_NO_RE = /^[A-Za-z0-9][A-Za-z0-9\/\-]{2,24}$/;
+// Birth certificate number / birth notification serial number: letters and digits in groups joined by a single "/" or "-"
+// (e.g. 4829167, A123456, BN/00123/22, 1234/2019). No leading, trailing or doubled separators, no spaces.
+const DOC_NO_RE = /^[A-Za-z0-9]+(?:[\/-][A-Za-z0-9]+)*$/;
+export const DOC_NO_MIN_DIGITS = 5;
+export const DOC_NO_MAX_DIGITS = 14;
+const DOC_NO_MAX_LETTERS = 6;
+export const DOC_NO_MAX_LENGTH = 25;
+
+// A mother is alive or deceased. A father can also be 'unavailable': the member never knew him, so NO father details
+// are asked for, validated or stored (see buildPayload).
+export const PARENT_STATUSES = ['alive', 'deceased'];
+export const FATHER_STATUSES = [...PARENT_STATUSES, 'unavailable'];
 
 export const emptyLocation = () => ({ county: '', area: '' });
 export const emptyParent = () => ({ name: '', status: 'alive', location: emptyLocation(), phone: '' });
@@ -49,10 +60,62 @@ function checkLocation(loc, required) {
   return errs;
 }
 
-function checkId(value, label) {
-  const v = (value || '').trim();
+/**
+ * Checks a Kenyan National ID number. Returns an error message, or null when it is acceptable.
+ * Kenyan ID numbers are plain sequential numbers of 7 or 8 digits and never start with 0. Like checkDocNo, it cannot prove
+ * that the number was issued, but it refuses numbers nobody holds: 00000000, 11111111, 12345678, 87654321, 12341234 ...
+ */
+export function checkNationalId(value, label = 'National ID number') {
+  const v = String(value ?? '').trim();
   if (!v) return `${label} is required.`;
   if (!ID_RE.test(v)) return 'National ID must be 7 or 8 digits.';
+  if (v[0] === '0') return 'A National ID number does not start with 0. Copy it exactly as printed on the ID card.';
+  if (new Set(v).size < 3 || isRepeatedBlock(v, 4) || isDigitRun(v)) {
+    return 'This does not look like a real National ID number. Copy it exactly as printed on the ID card.';
+  }
+  return null;
+}
+
+/** True when every digit is the previous one +1 (or every digit is the previous one -1), wrapping 9 -> 0: 12345, 98765, 78901. */
+function isDigitRun(d) {
+  if (d.length < 2) return false;
+  let up = true;
+  let down = true;
+  for (let i = 1; i < d.length; i += 1) {
+    const diff = (Number(d[i]) - Number(d[i - 1]) + 10) % 10;
+    if (diff !== 1) up = false;
+    if (diff !== 9) down = false;
+  }
+  return up || down;
+}
+
+/** True when the digits are one short block (1 to maxBlock digits) repeated to fill the whole string: 111111, 121212, 123123. */
+function isRepeatedBlock(d, maxBlock = 3) {
+  for (let size = 1; size <= maxBlock; size += 1) {
+    if (d.length >= size * 2 && d.length % size === 0 && d === d.slice(0, size).repeat(d.length / size)) return true;
+  }
+  return false;
+}
+
+/**
+ * Checks a birth certificate number or birth notification serial number. Returns an error message, or null when it is
+ * acceptable. It cannot prove a number exists, but it refuses numbers that nobody was ever issued: placeholders, keyboard
+ * mashing, runs (1234567), repeats (1111111, 123123), too few or too many digits, and malformed separators.
+ */
+export function checkDocNo(value) {
+  const v = String(value ?? '').trim();
+  if (!v) return 'Enter the certificate number or notification serial number.';
+  if (v.length > DOC_NO_MAX_LENGTH) return `Must be at most ${DOC_NO_MAX_LENGTH} characters.`;
+  if (!DOC_NO_RE.test(v)) return 'Use only letters, numbers, / or -, with no spaces (e.g. BN/00123/22).';
+
+  const digits = v.replace(/\D/g, '');
+  const letters = v.replace(/[^A-Za-z]/g, '');
+  if (digits.length < DOC_NO_MIN_DIGITS) return `Must contain at least ${DOC_NO_MIN_DIGITS} digits. Copy the number exactly as printed on the document.`;
+  if (digits.length > DOC_NO_MAX_DIGITS) return `Must contain at most ${DOC_NO_MAX_DIGITS} digits.`;
+  if (letters.length > DOC_NO_MAX_LETTERS || letters.length > digits.length) return 'This has too many letters to be a document number. Copy it exactly as printed.';
+  if (new Set(digits).size < 3 || isRepeatedBlock(digits) || isDigitRun(digits)) {
+    return 'This does not look like a real document number. Copy it exactly as printed on the document.';
+  }
   return null;
 }
 
@@ -63,7 +126,7 @@ export function validateForm(f, today = new Date()) {
 
   // Principal member
   put('member.fullName', checkName(f.member.fullName, 'Your full name'));
-  put('member.idNumber', checkId(f.member.idNumber, 'Your ID number'));
+  put('member.idNumber', checkNationalId(f.member.idNumber, 'Your ID number'));
   if (!f.member.phone.trim()) put('member.phone', 'Your phone number is required.');
   else if (!normalizePhone(f.member.phone)) put('member.phone', 'Enter a valid Kenyan number, e.g. 0712 345 678.');
 
@@ -71,8 +134,10 @@ export function validateForm(f, today = new Date()) {
   for (const key of ['father', 'mother']) {
     const p = f[key];
     const label = key === 'father' ? "Father's name" : "Mother's name";
+    if (!(key === 'father' ? FATHER_STATUSES : PARENT_STATUSES).includes(p.status)) put(`${key}.status`, 'Select a status.');
+    // Father unavailable (never known): nothing about him is required, checked or kept.
+    if (key === 'father' && p.status === 'unavailable') continue;
     put(`${key}.name`, checkName(p.name, label));
-    if (!['alive', 'deceased'].includes(p.status)) put(`${key}.status`, 'Select a status.');
     for (const [k, msg] of Object.entries(checkLocation(p.location, p.status === 'alive'))) {
       put(`${key}.location.${k}`, msg);
     }
@@ -83,7 +148,7 @@ export function validateForm(f, today = new Date()) {
   if (f.hasWife) {
     const w = f.wife;
     put('wife.fullName', checkName(w.fullName, "Wife's full name"));
-    put('wife.idNumber', checkId(w.idNumber, "Wife's ID number"));
+    put('wife.idNumber', checkNationalId(w.idNumber, "Wife's ID number"));
     if (!e['wife.idNumber'] && !e['member.idNumber'] && w.idNumber.trim() === f.member.idNumber.trim()) {
       put('wife.idNumber', 'This is the same as your own ID number.');
     }
@@ -105,8 +170,8 @@ export function validateForm(f, today = new Date()) {
     }
     if (!['certificate', 'notification'].includes(c.docType)) put(`children.${i}.docType`, 'Select a document type.');
     const no = c.docNo.trim();
-    if (!no) put(`children.${i}.docNo`, 'Enter the certificate number or notification serial number.');
-    else if (!DOC_NO_RE.test(no)) put(`children.${i}.docNo`, '3 to 25 characters: letters, numbers, / or -.');
+    const noErr = checkDocNo(no);
+    if (noErr) put(`children.${i}.docNo`, noErr);
     else {
       const k = no.toUpperCase();
       if (seen.has(k)) {
@@ -123,19 +188,23 @@ const squash = (s) => String(s || '').trim().replace(/\s+/g, ' ');
 
 /** Turns validated form values into the exact shape stored in Firestore. */
 export function buildPayload(f) {
-  const parent = (p) => ({
-    name: squash(p.name),
-    status: p.status,
-    location: trimLoc(p.location),
-    phone: p.phone.trim() ? normalizePhone(p.phone) : '',
-  });
+  const parent = (p, mayBeUnavailable = false) => {
+    // An unavailable father is stored as an empty, fixed shape - whatever was typed before is discarded.
+    if (mayBeUnavailable && p.status === 'unavailable') return { name: '', status: 'unavailable', location: emptyLocation(), phone: '' };
+    return {
+      name: squash(p.name),
+      status: p.status,
+      location: trimLoc(p.location),
+      phone: p.phone.trim() ? normalizePhone(p.phone) : '',
+    };
+  };
   return {
     member: {
       fullName: squash(f.member.fullName),
       idNumber: f.member.idNumber.trim(),
       phone: normalizePhone(f.member.phone),
     },
-    father: parent(f.father),
+    father: parent(f.father, true),
     mother: parent(f.mother),
     hasWife: !!f.hasWife,
     wife: f.hasWife

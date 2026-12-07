@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Badge, Button, Card, Col, Form, InputGroup, Row, Spinner, Table } from 'react-bootstrap';
+import { Alert, Badge, Button, Card, Col, Form, InputGroup, Row, Spinner } from 'react-bootstrap';
 import { logEvent, logsError, subscribeLogs } from '../services/logs';
 import { LOG_ACTIONS, LOG_CATEGORIES, aboutText, logAbout, logActionMeta, nameDirectory } from '../utils/logActions';
 import { downloadCsv } from '../utils/csv';
 import { formatDate, toDate } from '../utils/format';
+import CardGrid, { Fact } from '../components/CardGrid';
 import Pager from '../components/Pager';
 import { usePagination } from '../hooks/usePagination';
 
-const PAGE = 200; // entries loaded from the server at a time (the table itself shows them page by page, see Pager)
+const PAGE = 200; // entries loaded from the server at a time (the cards are shown 10 per page, see Pager)
 
 const PERIODS = [
   ['all', 'All loaded'],
@@ -118,7 +119,7 @@ export default function SystemLogs() {
   }, [logs, query, category, period, names]);
 
   const listRef = useRef(null);
-  const pager = usePagination(filtered, { initialSize: 25, resetKey: `${query}|${category}|${period}` });
+  const pager = usePagination(filtered, { resetKey: `${query}|${category}|${period}` });
 
   if (logs === null) {
     return <div className="d-flex justify-content-center py-5"><Spinner animation="border" variant="primary" /></div>;
@@ -180,44 +181,25 @@ export default function SystemLogs() {
           </Row>
         </Card.Header>
 
-        {/* Tablet / desktop: table */}
-        <div className="table-responsive d-none d-md-block">
-          <Table hover className="mb-0">
-            <thead>
-              <tr><th className="text-nowrap">Time</th><th>Event</th><th>Done by</th><th>About</th><th>Details</th></tr>
-            </thead>
-            <tbody>
-              {filtered.length === 0 && (
-                <tr><td colSpan={5} className="text-center text-muted py-4">{logs.length ? 'No entries match your filters.' : 'Nothing has been logged yet.'}</td></tr>
-              )}
-              {pager.pageItems.map((l) => (
-                <tr key={l.id}>
-                  <td className="small text-nowrap">{stamp(l.createdAt)}</td>
-                  <td><EventBadge action={l.action} /></td>
-                  <td><Person name={l.actorName} email={l.actorEmail} /></td>
-                  <td><About about={logAbout(l, names)} /></td>
-                  <td className="small text-break">{l.details || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        </div>
-
-        {/* Phones: cards */}
-        <div className="d-md-none p-2 d-grid gap-2">
-          {filtered.length === 0 && <div className="text-center text-muted py-3">{logs.length ? 'No entries match your filters.' : 'Nothing has been logged yet.'}</div>}
-          {pager.pageItems.map((l) => (
-            <div key={l.id} className="user-card">
-              <div className="d-flex justify-content-between align-items-start gap-2 mb-2">
-                <EventBadge action={l.action} />
-                <span className="small text-muted text-end">{stamp(l.createdAt)}</span>
+        <CardGrid empty={filtered.length === 0 ? (logs.length ? 'No entries match your filters.' : 'Nothing has been logged yet.') : null}>
+          {pager.pageItems.map((l) => {
+            const meta = logActionMeta(l.action);
+            return (
+              // the left stripe takes the colour of the event type (green = created, red = deleted, ...)
+              <div key={l.id} className="user-card data-card log-card" style={{ borderLeftColor: `var(--bs-${meta.variant})` }}>
+                <div className="d-flex justify-content-between align-items-start gap-2">
+                  <EventBadge action={l.action} />
+                  <span className="small text-muted text-end text-nowrap">{stamp(l.createdAt)}</span>
+                </div>
+                <div className="facts">
+                  <Fact label="Done by"><Person name={l.actorName} email={l.actorEmail} /></Fact>
+                  <Fact label="About"><About about={logAbout(l, names)} /></Fact>
+                  {l.details && <Fact label="Details" wide>{l.details}</Fact>}
+                </div>
               </div>
-              <Person name={l.actorName} email={l.actorEmail} />
-              <div className="small mt-1"><span className="text-muted">About:</span> <span className="text-break">{aboutText(logAbout(l, names))}</span></div>
-              {l.details && <div className="small mt-1 text-break">{l.details}</div>}
-            </div>
-          ))}
-        </div>
+            );
+          })}
+        </CardGrid>
 
         <Pager {...pager} noun={filtered.length === 1 ? 'entry' : 'entries'} scrollRef={listRef} />
 

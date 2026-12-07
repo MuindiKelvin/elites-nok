@@ -1,8 +1,9 @@
 import {
-  collection, deleteField, doc, onSnapshot, runTransaction, serverTimestamp, updateDoc, writeBatch,
+  collection, deleteField, doc, onSnapshot, runTransaction, serverTimestamp, updateDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { logEvent } from './logs';
+import { counterRef, releasePlace } from './members';
 
 const COL = 'users';
 export const profileRef = (uid) => doc(db, COL, uid);
@@ -75,10 +76,14 @@ export async function setSuspended(uid, suspended, adminEmail, targetEmail = '')
 
 /** Removes the user's profile, next of kin record and signature together. (The sign-in itself stays in Firebase Authentication.) */
 export async function removeUserData(uid, targetEmail = '') {
-  const batch = writeBatch(db);
-  batch.delete(profileRef(uid));
-  batch.delete(doc(db, 'nextOfKin', uid));
-  batch.delete(doc(db, 'signatures', uid));
-  await batch.commit();
+  const recordDoc = doc(db, 'nextOfKin', uid);
+  await runTransaction(db, async (tx) => {
+    const record = await tx.get(recordDoc);
+    const counter = await tx.get(counterRef());
+    tx.delete(profileRef(uid));
+    tx.delete(recordDoc);
+    tx.delete(doc(db, 'signatures', uid));
+    if (record.exists()) releasePlace(tx, counter); // the member's place is free again
+  });
   logEvent('admin_user_remove', { targetUid: uid, targetEmail, details: 'Profile, record and signature removed' });
 }

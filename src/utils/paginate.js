@@ -1,18 +1,20 @@
 // Pure pagination helpers (no React), shared by the pager UI and the tests.
+// Every list uses the same fixed page size, PAGE_SIZE (10 rows per page, see config.js).
+import { PAGE_SIZE } from '../config';
 
-export const PAGE_SIZES = [10, 25, 50, 100];
+export { PAGE_SIZE };
 
 const toInt = (n, fallback) => (Number.isFinite(Number(n)) ? Math.floor(Number(n)) : fallback);
 
 /** Number of pages for `total` items, never less than 1 (an empty list still has one, empty, page). */
-export const pageCount = (total, size) => Math.max(1, Math.ceil(Math.max(0, toInt(total, 0)) / Math.max(1, toInt(size, 10))));
+export const pageCount = (total, size) => Math.max(1, Math.ceil(Math.max(0, toInt(total, 0)) / Math.max(1, toInt(size, PAGE_SIZE))));
 
 /** Keeps a page number inside 1..pageCount (the list can shrink while someone is on the last page). */
 export const clampPage = (page, total, size) => Math.min(Math.max(1, toInt(page, 1)), pageCount(total, size));
 
 /** The items on one page. */
 export function pageSlice(items, page, size) {
-  const s = Math.max(1, toInt(size, 10));
+  const s = Math.max(1, toInt(size, PAGE_SIZE));
   const p = clampPage(page, items.length, s);
   return items.slice((p - 1) * s, p * s);
 }
@@ -20,7 +22,7 @@ export function pageSlice(items, page, size) {
 /** "Showing from–to of total": both are 0 for an empty list. */
 export function pageRange(page, total, size) {
   if (!total) return { from: 0, to: 0 };
-  const s = Math.max(1, toInt(size, 10));
+  const s = Math.max(1, toInt(size, PAGE_SIZE));
   const p = clampPage(page, total, s);
   return { from: (p - 1) * s + 1, to: Math.min(total, p * s) };
 }
