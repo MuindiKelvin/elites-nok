@@ -3,7 +3,8 @@ import { applyPlugin } from 'jspdf-autotable';
 
 applyPlugin(jsPDF); // adds doc.autoTable() and doc.lastAutoTable (works in Vite and Node)
 import { GROUP_NAME } from '../config';
-import { DOC_TYPES, formatDateTime, formatIsoDate, formatLocation, recordFileName, recordReference } from './format';
+import { DOC_TYPES, formatDate, formatDateTime, formatIsoDate, formatLocation, recordFileName, recordReference } from './format';
+import { pngSize } from './signature';
 
 export { recordFileName };
 
@@ -24,9 +25,12 @@ const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '—');
 /**
  * Builds the PDF for one active record. Returns a jsPDF document.
  * @param {object} record  Firestore record (status 'active')
- * @param {{logoDataUrl?: string}} opts
+ * @param {{logoDataUrl?: string, signatures?: {member?: object, secretary?: object}}} opts
+ *   signatures.member    { dataUrl, updatedAt }        placed on the "Member signature" line
+ *   signatures.secretary { dataUrl, name, updatedAt }  placed on the "Secretary signature" line
+ *   A line without a signature stays blank so the page can still be printed and signed by hand.
  */
-export function buildRecordPdf(record, { logoDataUrl } = {}) {
+export function buildRecordPdf(record, { logoDataUrl, signatures = {} } = {}) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
@@ -158,14 +162,40 @@ export function buildRecordPdf(record, { logoDataUrl } = {}) {
     W - 2 * M,
   );
   doc.text(decl, M, y + 5);
-  const sy = y + 5 + decl.length * 4 + 14;
+  const memberSig = signatures.member?.dataUrl ? signatures.member : null;
+  const secretarySig = signatures.secretary?.dataUrl ? signatures.secretary : null;
+  const sy = y + 5 + decl.length * 4 + (memberSig || secretarySig ? 22 : 14);
+  const LINE = 72;
+  const xMember = M;
+  const xSecretary = W - M - LINE;
   doc.setDrawColor(90, 90, 90);
   doc.setLineWidth(0.3);
-  doc.line(M, sy, M + 72, sy);
-  doc.line(W - M - 72, sy, W - M, sy);
+  doc.line(xMember, sy, xMember + LINE, sy);
+  doc.line(xSecretary, sy, xSecretary + LINE, sy);
   doc.setFontSize(8.5);
-  doc.text('Member signature and date', M, sy + 5);
-  doc.text('Secretary signature and date', W - M - 72, sy + 5);
+  doc.setTextColor(...INK);
+  doc.text('Member signature and date', xMember, sy + 5);
+  doc.text('Secretary signature and date', xSecretary, sy + 5);
+
+  // The signature image sits on the line; the printed name and date go under the caption.
+  const place = (sig, x, who) => {
+    if (!sig) return;
+    const { w, h } = pngSize(sig.dataUrl);
+    let dw = LINE - 10;
+    let dh = (dw * h) / w;
+    if (dh > 15) { dh = 15; dw = (dh * w) / h; }
+    doc.addImage(sig.dataUrl, 'PNG', x + 3, sy - dh - 0.6, dw, dh);
+    const when = sig.updatedAt ? formatDate(sig.updatedAt) : '';
+    const line = [clean(who || ''), when].filter(Boolean).join(' - ');
+    if (line) {
+      doc.setFontSize(8);
+      doc.setTextColor(110, 117, 124);
+      doc.text(line, x, sy + 9.5);
+      doc.setTextColor(...INK);
+    }
+  };
+  place(memberSig, xMember, record.member?.fullName);
+  place(secretarySig, xSecretary, signatures.secretary?.name);
 
   // ---------- Footer on every page ----------
   const pages = doc.getNumberOfPages();

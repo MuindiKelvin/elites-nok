@@ -9,6 +9,8 @@ import { PageSpinner } from '../components/Guards';
 import PdfPreviewModal from '../components/PdfPreviewModal';
 import QuotaMeter from '../components/QuotaMeter';
 import RecordSummary from '../components/RecordSummary';
+import SignatureCard from '../components/SignatureCard';
+import { deleteMemberSignature, getMemberSignature, saveMemberSignature } from '../services/signatures';
 import { LIMITS } from '../config';
 
 export default function Dashboard() {
@@ -135,6 +137,16 @@ export default function Dashboard() {
               )}
             </Card.Body>
           </Card>
+
+          <SignatureCard
+            title="My signature"
+            help="Add your signature so it is printed on the “Member signature” line of your PDF. Draw it, type it in a template style, or upload an image. Changing it does not use up your record edits."
+            defaultName={record.member?.fullName || user.displayName || ''}
+            load={() => getMemberSignature(user.uid)}
+            save={(p) => saveMemberSignature(user.uid, p)}
+            remove={() => deleteMemberSignature(user.uid)}
+          />
+          <div className="mb-3" />
 
           <RecordSummary record={record} emailVerified={user.emailVerified} />
           <PdfPreviewModal show={showPreview} record={record} onHide={() => setShowPreview(false)} />

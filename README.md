@@ -36,6 +36,44 @@ within a limited allowance. Members see only their own record; admins see everyt
   * permanently delete a record, or remove a user (profile + record).
 * The limits and admin powers are enforced by `firestore.rules` (server side), not just by the UI.
 
+## Signatures
+
+* **Members** (My record page → *My signature*): draw it (finger, stylus or mouse), type their name in one of six
+  template styles, or upload a photo/scan (the paper background is removed automatically). They can export it as a PNG,
+  replace it, or remove it. It is printed on the "Member signature" line of their PDF with their name and the date.
+  Signatures live in their own document (`signatures/{uid}`), so changing one never uses up record edits.
+* **Secretary** (admins, All records page → *Secretary signature*): same tool plus the Secretary's printed name. It is stored
+  in `settings/secretary` and printed on the "Secretary signature" line of every member's PDF. Only admins can change it.
+* A line with no signature stays blank, so the PDF can still be printed and signed by hand.
+* **After updating, publish the rules once:** `firebase deploy --only firestore:rules` (the new `signatures` and `settings`
+  collections are blocked until you do).
+
+## System logs (two people only)
+
+A **System logs** tab in the top bar shows who did what and when, newest first, updating live. It is visible **only** to
+`kevinmuindi10@gmail.com` and `kelvinmuindi10@gmail.com` (verified email). Members and the third admin
+(`itsmuindi10@gmail.com`) do not see the tab, and typing `/#/admin/logs` sends them back to the home page.
+
+* **Enforced server side.** The `systemLogs` collection in `firestore.rules` can be *read* only by `isLogViewer()`, so even a
+  hand-made request from another account is refused. The tab and route guard in the app are just the visible half.
+* **Append-only.** Entries can be created but never edited or deleted (`allow update, delete: if false`). Each entry's actor
+  (uid + email) must equal the signed-in person, and `admin_*` / `logs_*` events are accepted only from admins / log viewers.
+* **What is recorded:** account created, sign-in (Google or email), sign-out, idle sign-out, record registered / edited /
+  deleted / re-registered, signature saved / removed, PDF downloads (own, other member's, all-records), users CSV export,
+  every admin action (edit a record, +1 edit, +1 deletion, delete a record, suspend / reactivate, remove a user, Secretary
+  signature) and exports of the logs themselves.
+* **What is not recorded:** failed sign-in attempts (nobody is signed in yet), page views, PDF previews, and any personal record
+  data. Entries hold only the event, who did it, who it was about (email) and a short note such as "Edit 2 of 3".
+* **Page features:** search, category and period filters, "Load 200 older", CSV export (the export itself is logged).
+* **Changing who can see it:** edit `LOG_VIEWER_EMAILS` in `src/config.js` **and** `isLogViewer()` in `firestore.rules`, then
+  `firebase deploy --only firestore:rules`. `npm test` fails if the two lists differ, or if the action list in
+  `src/utils/logActions.js` and the rule drift apart.
+* **After updating, publish the rules once** (`firebase deploy --only firestore:rules`). Until you do, the app still works but
+  no log entries are stored and the page shows a "not allowed" message.
+* **Limit to know about:** entries are written by the app in the browser. They cannot be edited or deleted afterwards, but a
+  technically skilled signed-in member could add a *false entry about their own actions*. Fully tamper-proof logging needs
+  Cloud Functions (Firebase Blaze plan).
+
 ## 1. Run locally
 
 Requires Node.js 18+ (20 recommended).
@@ -117,8 +155,9 @@ Firebase web config values are not secrets (they identify the project); your dat
 ## Project layout
 
 ```
-src/pages/        AuthPage, Dashboard (member), RecordForm (register/edit), AdminDashboard, AdminUsers
+src/pages/        AuthPage, Dashboard (member), RecordForm (register/edit), AdminDashboard, AdminUsers, SystemLogs
 src/services/     records.js (Firestore + transactions), profiles.js (user profiles), auth.js
 src/utils/        validators.js, pdf.js (PDF layout), format.js, counties.js
-firestore.rules   Server-side access + edit/delete limits
+src/pages/SystemLogs.jsx, src/services/logs.js, src/utils/logActions.js   System logs (two viewers only)
+firestore.rules   Server-side access + edit/delete limits + the systemLogs rule
 ```

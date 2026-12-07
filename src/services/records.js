@@ -3,6 +3,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { LIMITS } from '../config';
+import { logEvent } from './logs';
 
 const COL = 'nextOfKin';
 export const recordRef = (uid) => doc(db, COL, uid);
@@ -32,6 +33,7 @@ export function subscribeAllRecords(onData, onError) {
  */
 export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false }) {
   const ref = recordRef(uid);
+  let logged = null; // what happened, filled in by the transaction and written to System logs once it has committed
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     const now = serverTimestamp();
@@ -51,6 +53,7 @@ export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false }) 
         updatedAt: now,
         lastEditedBy: 'member',
       });
+      logged = { action: 'record_create', details: 'First registration' };
       return;
     }
 
@@ -70,18 +73,22 @@ export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false }) 
     if (old.status === 'deleted') {
       if (asAdmin) throw new Error('A deleted record cannot be edited.');
       tx.set(ref, { ...payload, ...keep, editCount: old.editCount });
+      logged = { action: 'record_reregister', details: `Counters kept: ${old.editCount} of ${old.maxEdits} edits used` };
       return;
     }
 
     if (asAdmin) {
       tx.set(ref, { ...payload, ...keep, editCount: old.editCount });
+      logged = { action: 'admin_record_edit', details: "Admin edit - did not use the member's edits" };
       return;
     }
     if (old.editCount >= old.maxEdits) {
       throw new QuotaError('You have used all your edits for this record. Ask an admin to grant more.');
     }
     tx.set(ref, { ...payload, ...keep, editCount: old.editCount + 1 });
+    logged = { action: 'record_edit', details: `Edit ${old.editCount + 1} of ${old.maxEdits}` };
   });
+  if (logged) logEvent(logged.action, { targetUid: uid, targetEmail: ownerEmail, details: logged.details });
 }
 
 /**
@@ -90,6 +97,7 @@ export async function saveRecord({ uid, ownerEmail, payload, asAdmin = false }) 
  */
 export async function deleteMyRecord(uid) {
   const ref = recordRef(uid);
+  let used = '';
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists() || snap.data().status !== 'active') throw new Error('There is no active record to delete.');
@@ -111,13 +119,24 @@ export async function deleteMyRecord(uid) {
       updatedAt: now,
       deletedAt: now,
     });
+    used = `Deletion ${old.deleteCount + 1} of ${old.maxDeletes}`;
   });
+  logEvent('record_delete', { targetUid: uid, details: used });
 }
 
 // ---- Admin only ----
-export const grantExtraEdit = (uid) => updateDoc(recordRef(uid), { maxEdits: increment(1) });
-export const grantExtraDelete = (uid) => updateDoc(recordRef(uid), { maxDeletes: increment(1) });
-export const deleteRecordPermanently = (uid) => deleteDoc(recordRef(uid));
+export async function grantExtraEdit(uid, targetEmail = '') {
+  await updateDoc(recordRef(uid), { maxEdits: increment(1) });
+  logEvent('admin_grant_edit', { targetUid: uid, targetEmail, details: '+1 edit allowed' });
+}
+export async function grantExtraDelete(uid, targetEmail = '') {
+  await updateDoc(recordRef(uid), { maxDeletes: increment(1) });
+  logEvent('admin_grant_delete', { targetUid: uid, targetEmail, details: '+1 deletion allowed' });
+}
+export async function deleteRecordPermanently(uid, targetEmail = '') {
+  await deleteDoc(recordRef(uid));
+  logEvent('admin_record_delete', { targetUid: uid, targetEmail, details: 'Record and its edit/deletion history erased' });
+}
 
 export function friendlyError(err) {
   if (err instanceof QuotaError) return err.message;

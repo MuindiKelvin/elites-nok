@@ -3,6 +3,7 @@ import {
   signInWithEmailAndPassword, signInWithPopup, signOut, updateProfile,
 } from 'firebase/auth';
 import { auth } from '../firebase';
+import { logEventQuick } from './logs';
 
 export const signInEmail = (email, password) => signInWithEmailAndPassword(auth, email.trim(), password);
 
@@ -60,7 +61,12 @@ export async function signUpEmail(fullName, email, password) {
 
 export const signInGoogle = () => signInWithPopup(auth, new GoogleAuthProvider());
 export const sendReset = (email) => sendPasswordResetEmail(auth, email.trim());
-export const logout = () => signOut(auth);
+export async function logout() {
+  const uid = auth.currentUser?.uid;
+  await logEventQuick('sign_out'); // needs the live session, so it is written before signing out
+  if (uid) sessionStorage.removeItem(`elites_signin_logged_${uid}`);
+  return signOut(auth);
+}
 
 const MESSAGES = {
   'auth/invalid-credential': 'Incorrect email or password.',

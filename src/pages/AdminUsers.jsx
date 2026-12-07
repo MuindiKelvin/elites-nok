@@ -8,6 +8,7 @@ import { downloadRecordPdf } from '../utils/pdfActions';
 import { downloadCsv } from '../utils/csv';
 import { formatDateTime, toDate } from '../utils/format';
 import { isAdminEmail } from '../config';
+import { logEvent } from '../services/logs';
 import Avatar from '../components/Avatar';
 import PdfPreviewModal from '../components/PdfPreviewModal';
 import AllRecordsPdf from '../components/AllRecordsPdf';
@@ -149,13 +150,14 @@ export default function AdminUsers() {
       ];
     });
     downloadCsv(`Elites_Users_${new Date().toISOString().slice(0, 10)}.csv`, [head, ...body]);
+    logEvent('admin_export_users_csv', { details: `${body.length} users` });
   };
 
   const runConfirm = () => {
     const { type, u } = confirm;
     setConfirm(null);
-    if (type === 'record') act(u.uid, () => deleteRecordPermanently(u.uid), `Deleted the record for ${label(u)}.`);
-    else act(u.uid, () => removeUserData(u.uid), `Removed ${label(u)} (profile and record).`);
+    if (type === 'record') act(u.uid, () => deleteRecordPermanently(u.uid, u.email), `Deleted the record for ${label(u)}.`);
+    else act(u.uid, () => removeUserData(u.uid, u.email), `Removed ${label(u)} (profile and record).`);
   };
 
   const actions = (u) => {
@@ -176,7 +178,7 @@ export default function AdminUsers() {
           <>
             <Button size="sm" variant={u.suspended ? 'outline-success' : 'outline-warning'} disabled={busy || !u.hasProfile}
               title={u.hasProfile ? (u.suspended ? 'Let this user sign in again' : 'Block this user from the app') : 'Available after the user signs in once'}
-              onClick={() => act(u.uid, () => setSuspended(u.uid, !u.suspended, me.email),
+              onClick={() => act(u.uid, () => setSuspended(u.uid, !u.suspended, me.email, u.email),
                 u.suspended ? `${label(u)} can use the app again.` : `${label(u)} is suspended.`)}>
               <i className={`bi ${u.suspended ? 'bi-play-circle' : 'bi-slash-circle'} me-1`} />{u.suspended ? 'Reactivate' : 'Suspend'}
             </Button>

@@ -20,6 +20,16 @@ service cloud.firestore {
         ];
     }
 
+    // The ONLY two people who may read System logs. Keep identical to LOG_VIEWER_EMAILS in src/config.js.
+    // (Deliberately narrower than isAdmin(): the third admin cannot read the logs.)
+    function isLogViewer() {
+      return signedIn()
+        && request.auth.token.email.lower() in [
+          'kevinmuindi10@gmail.com',
+          'kelvinmuindi10@gmail.com'
+        ];
+    }
+
     // A member that an admin suspended can no longer read or write their record.
     function notSuspended() {
       return !exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -65,6 +75,90 @@ service cloud.firestore {
             && request.resource.data.lastLoginAt == request.time);
 
       allow delete: if isAdmin();
+    }
+
+    // ---------- system logs (append-only audit trail) ----------
+    // Written by the app for the signed-in person; readable ONLY by the two log viewers. Entries can never be
+    // edited or deleted from the app. Keep the action / category lists in sync with src/utils/logActions.js
+    // (`npm test` checks this).
+    match /systemLogs/{logId} {
+
+      function validLog(d) {
+        return d.keys().hasOnly([
+                 'actorUid', 'actorEmail', 'actorName', 'action', 'category',
+                 'targetUid', 'targetEmail', 'details', 'createdAt'])
+          && d.keys().hasAll([
+                 'actorUid', 'actorEmail', 'actorName', 'action', 'category',
+                 'targetUid', 'targetEmail', 'details', 'createdAt'])
+          // the actor is always the person who is really signed in: nobody can write an entry as someone else
+          && d.actorUid == request.auth.uid
+          && d.actorEmail == request.auth.token.email.lower()
+          && d.actorName is string && d.actorName.size() <= 80
+          && d.action in [
+               'account_created', 'sign_in', 'sign_out', 'idle_signout',
+               'record_create', 'record_reregister', 'record_edit', 'record_delete',
+               'signature_save', 'signature_remove', 'pdf_download',
+               'admin_record_edit', 'admin_grant_edit', 'admin_grant_delete', 'admin_record_delete',
+               'admin_user_suspend', 'admin_user_reactivate', 'admin_user_remove',
+               'admin_secretary_signature_save', 'admin_secretary_signature_remove',
+               'admin_pdf_download', 'admin_export_all_pdf', 'admin_export_users_csv',
+               'logs_export']
+          && d.category in ['auth', 'record', 'signature', 'export', 'admin', 'logs']
+          && d.targetUid is string && d.targetUid.size() <= 128
+          && d.targetEmail is string && d.targetEmail.size() <= 120
+          && d.details is string && d.details.size() <= 300
+          && d.createdAt == request.time
+          // a member cannot forge admin or log-viewer events
+          && (!d.action.matches('^admin_.*') || isAdmin())
+          && (!d.action.matches('^logs_.*') || isLogViewer());
+      }
+
+      allow read: if isLogViewer();
+      allow create: if signedIn() && validLog(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // ---------- signatures ----------
+    // A signature is a small PNG data URL (max ~150 KB; the app keeps it well below this).
+    function validPng(d) {
+      return d.dataUrl is string
+        && d.dataUrl.size() <= 200000
+        && d.dataUrl.matches('^data:image/png;base64,.*');
+    }
+
+    // The member's own signature. Only the owner writes it; the owner and admins read it.
+    match /signatures/{uid} {
+      function validMemberSignature(d) {
+        return d.keys().hasOnly(['ownerId', 'method', 'dataUrl', 'updatedAt'])
+          && d.keys().hasAll(['ownerId', 'method', 'dataUrl', 'updatedAt'])
+          && d.ownerId == uid
+          && d.method in ['draw', 'type', 'upload']
+          && validPng(d)
+          && d.updatedAt == request.time;
+      }
+
+      allow read: if signedIn() && ((request.auth.uid == uid && notSuspended()) || isAdmin());
+      allow create, update: if signedIn() && request.auth.uid == uid && notSuspended()
+        && validMemberSignature(request.resource.data);
+      allow delete: if signedIn() && ((request.auth.uid == uid && notSuspended()) || isAdmin());
+    }
+
+    // The secretary's signature (one document). Any signed-in member may read it, because it is printed on
+    // their own PDF; only admins may create, replace or remove it.
+    match /settings/{docId} {
+      function validSecretary(d) {
+        return d.keys().hasOnly(['name', 'method', 'dataUrl', 'updatedAt', 'updatedBy'])
+          && d.keys().hasAll(['name', 'method', 'dataUrl', 'updatedAt', 'updatedBy'])
+          && d.name is string && d.name.size() <= 80
+          && d.method in ['draw', 'type', 'upload']
+          && validPng(d)
+          && d.updatedAt == request.time
+          && d.updatedBy == request.auth.token.email;
+      }
+
+      allow read: if signedIn() && notSuspended() && docId == 'secretary';
+      allow create, update: if isAdmin() && docId == 'secretary' && validSecretary(request.resource.data);
+      allow delete: if isAdmin() && docId == 'secretary';
     }
 
     // ---------- next of kin records (one document per member, id = member UID) ----------

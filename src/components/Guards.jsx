@@ -27,3 +27,9 @@ export function RequireAdmin() {
   const { isAdmin } = useAuth();
   return isAdmin ? <Outlet /> : <Navigate to="/" replace />;
 }
+
+/** System logs: only the two log-viewer emails. Everyone else (members and the third admin) is sent home. */
+export function RequireLogViewer() {
+  const { isLogViewer } = useAuth();
+  return isLogViewer ? <Outlet /> : <Navigate to="/" replace />;
+}

@@ -1,13 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { auth } from '../firebase';
-import { IDLE_FLAG, IDLE_TIMEOUT_MS, isAdminEmail } from '../config';
+import { IDLE_FLAG, IDLE_TIMEOUT_MS, isAdminEmail, isLogViewerEmail } from '../config';
 import { ensureProfile } from '../services/profiles';
+import { logEvent, logEventQuick } from '../services/logs';
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
 
-const SIGNED_OUT = { user: null, loading: false, verified: false, isAdmin: false, suspended: false };
+const providerLabel = (u) => (u.providerData?.[0]?.providerId === 'google.com' ? 'Google' : 'Email and password');
+
+const SIGNED_OUT = { user: null, loading: false, verified: false, isAdmin: false, isLogViewer: false, suspended: false };
+
+// One "Signed in" log entry per browser session (a page refresh or the e-mail verification re-check is not a new sign-in).
+export const signInLoggedKey = (uid) => `elites_signin_logged_${uid}`;
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ ...SIGNED_OUT, loading: true });
@@ -17,6 +23,7 @@ export function AuthProvider({ children }) {
    * Works out what the signed-in person may do:
    *  - verified    : email confirmed (Google accounts always are)
    *  - isAdmin     : one of the three admin emails AND verified
+   *  - isLogViewer : one of the TWO log-viewer emails AND verified (decides who sees System logs)
    *  - suspended   : an admin switched the account off
    * Verified users also get their profile (email = username) created / refreshed in Firestore.
    */
@@ -28,16 +35,30 @@ export function AuthProvider({ children }) {
     }
     const verified = u.emailVerified === true;
     const isAdmin = verified && isAdminEmail(u.email);
+    const isLogViewer = verified && isLogViewerEmail(u.email);
     let suspended = false;
+    let profileOk = false;
+    let created = false;
     if (verified) {
       try {
         const res = await ensureProfile(u);
         suspended = res.suspended && !isAdmin;
+        created = res.created === true;
+        profileOk = true;
       } catch (err) {
         console.error('Could not save the user profile (are the latest Firestore rules deployed?)', err);
       }
     }
-    if (id === run.current) setState({ user: u, loading: false, verified, isAdmin, suspended });
+    if (profileOk) {
+      const key = signInLoggedKey(u.uid);
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, '1'); // set first, so two overlapping syncs cannot both log
+        const method = providerLabel(u);
+        if (created) logEvent('account_created', { details: `Registered with ${method}` });
+        logEvent('sign_in', { details: `${method}${suspended ? ' - account is suspended, access blocked' : ''}` });
+      }
+    }
+    if (id === run.current) setState({ user: u, loading: false, verified, isAdmin, isLogViewer, suspended });
   }, []);
 
   useEffect(() => onAuthStateChanged(auth, (u) => { sync(u); }), [sync]);
@@ -60,7 +81,9 @@ export function AuthProvider({ children }) {
     let last = Date.now();
     const expire = () => {
       sessionStorage.setItem(IDLE_FLAG, '1');
-      signOut(auth);
+      sessionStorage.removeItem(signInLoggedKey(user.uid));
+      // Log first (the entry needs the live session), but never keep the person signed in because of it.
+      logEventQuick('idle_signout', { details: `Inactive for ${Math.round(IDLE_TIMEOUT_MS / 60000)} minutes` }).finally(() => signOut(auth));
     };
     const onActivity = () => {
       if (Date.now() - last > IDLE_TIMEOUT_MS) expire(); // e.g. laptop was asleep

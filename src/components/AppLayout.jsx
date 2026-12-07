@@ -13,12 +13,13 @@ import logo from '../assets/logo.png';
 // together with "/admin/users"; here every tab decides for itself from the full path.)
 function activeTab(pathname) {
   if (pathname.startsWith('/admin/users')) return 'users';
+  if (pathname.startsWith('/admin/logs')) return 'logs';
   if (pathname.startsWith('/admin')) return 'records'; // /admin and /admin/records/:uid/edit
   return 'mine'; // "/" and "/record"
 }
 
 export default function AppLayout() {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isLogViewer } = useAuth();
   const { pathname } = useLocation();
   const [expanded, setExpanded] = useState(false);
   const tab = activeTab(pathname);
@@ -48,6 +49,11 @@ export default function AppLayout() {
               {isAdmin && (
                 <Nav.Link as={Link} to="/admin/users" active={tab === 'users'} aria-current={tab === 'users' ? 'page' : undefined}>
                   <i className="bi bi-people me-1" /> Users
+                </Nav.Link>
+              )}
+              {isLogViewer && (
+                <Nav.Link as={Link} to="/admin/logs" active={tab === 'logs'} aria-current={tab === 'logs' ? 'page' : undefined}>
+                  <i className="bi bi-journal-text me-1" /> System logs
                 </Nav.Link>
               )}
             </Nav>

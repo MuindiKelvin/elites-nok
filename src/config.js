@@ -18,3 +18,13 @@ export const ADMIN_EMAILS = [
 ];
 
 export const isAdminEmail = (email) => ADMIN_EMAILS.includes(String(email || '').trim().toLowerCase());
+
+// Only these two people may open "System logs". IMPORTANT: keep this list identical to isLogViewer() in
+// firestore.rules. The rules are what actually protect the data; this list only decides what the app shows.
+// (A subset of ADMIN_EMAILS on purpose: the third admin, itsmuindi10@gmail.com, cannot see the logs.)
+export const LOG_VIEWER_EMAILS = [
+  'kevinmuindi10@gmail.com',
+  'kelvinmuindi10@gmail.com',
+];
+
+export const isLogViewerEmail = (email) => LOG_VIEWER_EMAILS.includes(String(email || '').trim().toLowerCase());

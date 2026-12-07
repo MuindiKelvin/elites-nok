@@ -5,8 +5,10 @@ import { buildPayload, emptyForm, normalizePhone, validateForm, recordToForm } f
 import { buildRecordPdf, recordFileName } from '../src/utils/pdf.js';
 import { buildAllRecordsPdf } from '../src/utils/pdfAll.js';
 import { formatLocation, formatIsoDate, allRecordsFileName, shortName } from '../src/utils/format.js';
-import { ADMIN_EMAILS, isAdminEmail } from '../src/config.js';
+import { ADMIN_EMAILS, LOG_VIEWER_EMAILS, isAdminEmail, isLogViewerEmail } from '../src/config.js';
+import { LOG_ACTIONS, LOG_CATEGORIES } from '../src/utils/logActions.js';
 import { csvCell, toCsv } from '../src/utils/csv.js';
+import { pngSize } from '../src/utils/signature.js';
 
 let passed = 0;
 const test = (name, fn) => { fn(); passed += 1; console.log('  ok -', name); };
@@ -95,6 +97,11 @@ test('formatters', () => {
   assert.equal(formatIsoDate('2019-03-05'), '05 Mar 2019');
 });
 
+function fakeRecordForSig() {
+  const f = validForm();
+  return { ...buildPayload(f), ownerId: 'abcdef123456', ownerEmail: 'a@b.com', status: 'active', editCount: 0, deleteCount: 0, maxEdits: 3, maxDeletes: 1, createdAt: new Date(), updatedAt: new Date() };
+}
+
 console.log('top-bar name');
 test('shows the first two names only', () => {
   assert.equal(shortName('Kelvin Muindi'), 'Kelvin Muindi');
@@ -106,6 +113,32 @@ test('falls back to the email when there is no display name', () => {
   assert.equal(shortName('', 'kelvin.muindi10@gmail.com'), 'Kelvin Muindi');
   assert.equal(shortName(null, 'kelvinmuindi10@gmail.com'), 'Kelvinmuindi');
   assert.equal(shortName('', ''), 'Member');
+});
+
+console.log('signatures');
+// a real PNG (the logo) stands in for a signature image
+const sigPng = 'data:image/png;base64,' + fs.readFileSync(new URL('../src/assets/logo.png', import.meta.url)).toString('base64');
+test('reads the size of a PNG from its header', () => {
+  const { w, h } = pngSize(sigPng);
+  assert.ok(w > 10 && h > 10, `${w}x${h}`);
+  assert.deepEqual(pngSize('not a data url'), { w: 3, h: 1 });
+});
+test('pdf with both signatures: same page count, name + date printed, bigger than the blank one', () => {
+  const rec = fakeRecordForSig();
+  const blank = buildRecordPdf(rec);
+  const signed = buildRecordPdf(rec, { signatures: {
+    member: { dataUrl: sigPng, updatedAt: new Date(2026, 11, 7) },
+    secretary: { dataUrl: sigPng, name: 'Jane Secretary', updatedAt: new Date(2026, 11, 8) },
+  } });
+  assert.equal(signed.getNumberOfPages(), blank.getNumberOfPages());
+  assert.ok(signed.output('arraybuffer').byteLength > blank.output('arraybuffer').byteLength);
+  const text = signed.output();
+  assert.ok(text.includes('Jane Secretary'), 'secretary name is printed');
+});
+test('pdf with only one signature, or none, still builds', () => {
+  const rec = fakeRecordForSig();
+  assert.ok(buildRecordPdf(rec, { signatures: { member: { dataUrl: sigPng } } }).getNumberOfPages() >= 1);
+  assert.ok(buildRecordPdf(rec, { signatures: { secretary: null, member: null } }).getNumberOfPages() >= 1);
 });
 
 console.log('pdf');
@@ -144,10 +177,17 @@ test('exactly three admins, matched case-insensitively', () => {
   assert.ok(!isAdminEmail(''));
   assert.ok(!isAdminEmail(undefined));
 });
-test('admin list in config.js matches firestore.rules', () => {
-  const rules = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
-  for (const e of ADMIN_EMAILS) assert.ok(rules.includes(`'${e}'`), e);
-  assert.equal((rules.match(/muindi10@gmail\.com'/g) || []).length, 3);
+// Text of one `function name() { ... }` helper in firestore.rules (they are all short and end at the first "\n    }").
+const rulesText = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');
+const ruleFn = (name) => {
+  const start = rulesText.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `${name}() missing in firestore.rules`);
+  return rulesText.slice(start, rulesText.indexOf('\n    }', start));
+};
+const emailsIn = (text) => [...text.matchAll(/'([^']+@[^']+)'/g)].map((m) => m[1]).sort();
+
+test('admin list in config.js matches isAdmin() in firestore.rules', () => {
+  assert.deepEqual(emailsIn(ruleFn('isAdmin')), [...ADMIN_EMAILS].sort());
 });
 test('csv escaping and formula guard', () => {
   assert.equal(csvCell('a,b'), '"a,b"');
@@ -175,5 +215,51 @@ test('one page for the directory + one per active member (+1 when someone delete
 });
 test('works with no records at all', () => assert.equal(buildAllRecordsPdf([]).getNumberOfPages(), 1));
 test('file name carries the date', () => assert.equal(allRecordsFileName(new Date(2026, 11, 7)), 'Elites_NextOfKin_Register_2026-12-07.pdf'));
+
+console.log('system logs');
+test('System logs viewers are exactly kevinmuindi10@gmail.com and kelvinmuindi10@gmail.com', () => {
+  assert.deepEqual([...LOG_VIEWER_EMAILS].sort(), ['kelvinmuindi10@gmail.com', 'kevinmuindi10@gmail.com']);
+  assert.deepEqual(emailsIn(ruleFn('isLogViewer')), [...LOG_VIEWER_EMAILS].sort());
+});
+test('the third admin and ordinary members cannot see System logs', () => {
+  assert.equal(isAdminEmail('itsmuindi10@gmail.com'), true);
+  assert.equal(isLogViewerEmail('itsmuindi10@gmail.com'), false);
+  assert.equal(isLogViewerEmail('someone@example.com'), false);
+  assert.equal(isLogViewerEmail(''), false);
+  assert.equal(isLogViewerEmail(undefined), false);
+});
+test('log viewer check ignores case and spaces (same as the rules, which lower-case the email)', () => {
+  assert.equal(isLogViewerEmail('  KevinMuindi10@Gmail.com '), true);
+  assert.equal(isLogViewerEmail('KELVINMUINDI10@gmail.com'), true);
+  assert.equal(isLogViewerEmail('kelvinmuindi10@gmail.com.evil.com'), false);
+});
+test('log viewers are also admins', () => {
+  for (const e of LOG_VIEWER_EMAILS) assert.ok(isAdminEmail(e), e);
+});
+test('systemLogs rule: only log viewers read, append-only, actor locked to the signed-in person', () => {
+  const start = rulesText.indexOf('match /systemLogs/');
+  const block = rulesText.slice(start, rulesText.indexOf('// ---------- signatures'));
+  assert.ok(/allow read: if isLogViewer\(\);/.test(block), 'read must be isLogViewer() only');
+  assert.ok(/allow update, delete: if false;/.test(block), 'entries must be immutable');
+  assert.ok(block.includes('d.actorUid == request.auth.uid'));
+  assert.ok(block.includes('d.actorEmail == request.auth.token.email.lower()'));
+  assert.ok(block.includes('d.createdAt == request.time'));
+  assert.ok(block.includes("^admin_.*') || isAdmin()"), 'admin_* events must need isAdmin()');
+  assert.ok(block.includes("^logs_.*') || isLogViewer()"), 'logs_* events must need isLogViewer()');
+});
+test('every action and category in logActions.js is accepted by firestore.rules (and the reverse)', () => {
+  const start = rulesText.indexOf('match /systemLogs/');
+  const block = rulesText.slice(start, rulesText.indexOf('// ---------- signatures'));
+  const list = (re) => [...block.match(re)[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+  assert.deepEqual(list(/d\.action in \[([\s\S]*?)\]/), Object.keys(LOG_ACTIONS).sort());
+  assert.deepEqual(list(/d\.category in \[([\s\S]*?)\]/), Object.keys(LOG_CATEGORIES).sort());
+});
+test('every action has a label, icon and a known category', () => {
+  for (const [name, m] of Object.entries(LOG_ACTIONS)) {
+    assert.ok(m.label && m.icon && m.variant, name);
+    assert.ok(LOG_CATEGORIES[m.category], `${name} -> ${m.category}`);
+    if (name.startsWith('admin_')) assert.ok(['admin', 'export'].includes(m.category), name);
+  }
+});
 
 console.log(`\nAll ${passed} checks passed.`);

@@ -9,6 +9,9 @@ import { formatDateTime, memberName, toDate } from '../utils/format';
 import { MEMBER_CAP } from '../config';
 import PdfPreviewModal from '../components/PdfPreviewModal';
 import AllRecordsPdf from '../components/AllRecordsPdf';
+import SignatureCard from '../components/SignatureCard';
+import { useAuth } from '../context/AuthContext';
+import { deleteSecretarySignature, getSecretarySignature, saveSecretarySignature } from '../services/signatures';
 
 function Stat({ icon, label, value, note }) {
   return (
@@ -25,6 +28,7 @@ function Stat({ icon, label, value, note }) {
 }
 
 export default function AdminDashboard() {
+  const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [flash, setFlash] = useState(location.state?.flash || '');
@@ -101,6 +105,23 @@ export default function AdminDashboard() {
         <Col xs={6} lg={3}><Stat icon="bi-heart" label="Wives recorded" value={stats.wives} /></Col>
       </Row>
 
+      <Row className="g-3 mb-4">
+        <Col lg={6}>
+          <SignatureCard
+            icon="bi-patch-check"
+            title="Secretary signature"
+            help="Printed on the “Secretary signature” line of every member’s PDF, with the name and date. Any admin can create or replace it; members cannot change it."
+            nameLabel="Secretary’s full name (printed under the signature)"
+            showName
+            defaultName={user.displayName || ''}
+            consent="I confirm this is the Secretary’s signature and that it may be printed on members’ next of kin record PDFs."
+            load={getSecretarySignature}
+            save={(p) => saveSecretarySignature(p, user.email)}
+            remove={deleteSecretarySignature}
+          />
+        </Col>
+      </Row>
+
       <Card>
         <Card.Header>
           <InputGroup>
@@ -144,9 +165,9 @@ export default function AdminDashboard() {
                       </ButtonGroup>
                       <ButtonGroup size="sm" className="me-2">
                         <Button variant="outline-secondary" title="Grant one more edit" disabled={busy}
-                          onClick={() => act(r.id, () => grantExtraEdit(r.id), `Granted 1 extra edit to ${memberName(r)}.`)}>+1 edit</Button>
+                          onClick={() => act(r.id, () => grantExtraEdit(r.id, r.ownerEmail), `Granted 1 extra edit to ${memberName(r)}.`)}>+1 edit</Button>
                         <Button variant="outline-secondary" title="Grant one more deletion" disabled={busy}
-                          onClick={() => act(r.id, () => grantExtraDelete(r.id), `Granted 1 extra deletion to ${memberName(r)}.`)}>+1 delete</Button>
+                          onClick={() => act(r.id, () => grantExtraDelete(r.id, r.ownerEmail), `Granted 1 extra deletion to ${memberName(r)}.`)}>+1 delete</Button>
                       </ButtonGroup>
                       <Button size="sm" variant="outline-danger" title="Delete permanently" disabled={busy} onClick={() => setToDelete(r)}>
                         <i className="bi bi-trash" />
@@ -170,7 +191,7 @@ export default function AdminDashboard() {
         </Modal.Body>
         <Modal.Footer>
           <Button variant="light" onClick={() => setToDelete(null)}>Cancel</Button>
-          <Button variant="danger" onClick={() => { const r = toDelete; setToDelete(null); act(r.id, () => deleteRecordPermanently(r.id), `Deleted the record for ${memberName(r)}.`); }}>
+          <Button variant="danger" onClick={() => { const r = toDelete; setToDelete(null); act(r.id, () => deleteRecordPermanently(r.id, r.ownerEmail), `Deleted the record for ${memberName(r)}.`); }}>
             Delete permanently
           </Button>
         </Modal.Footer>
