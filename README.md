@@ -2,6 +2,9 @@
 
 React (Vite) + Firebase (Auth + Firestore) + Bootstrap 5 + Bootstrap Icons.
 
+> © 2026 The Elites Group. All rights reserved.
+> Designed and developed by **MuindiKelvin** ([muindikelvin.github.io](https://muindikelvin.github.io)).
+
 Members register their parents (a father the member never knew is recorded as *unavailable*), one wife and their children, preview/download a branded PDF, and edit or delete
 within a limited allowance. Members see only their own record; admins see everything.
 
@@ -225,3 +228,13 @@ src/utils/        validators.js, pdf.js (PDF layout), format.js, counties.js
 src/pages/SystemLogs.jsx, src/services/logs.js, src/utils/logActions.js   System logs (two viewers only)
 firestore.rules   Server-side access + edit/delete limits + the systemLogs rule
 ```
+
+## Copyright and credits
+
+© 2026 The Elites Group. All rights reserved.
+
+Designed and developed by **MuindiKelvin** ([muindikelvin.github.io](https://muindikelvin.github.io)).
+
+The notice appears in the app footer, on the sign-in and verification screens, in the footer of every PDF, and in
+`index.html`. To change it, edit `COPYRIGHT_YEAR`, `DEVELOPER` and the two text constants at the top of `src/config.js`
+(everything in the app and the PDFs reads from there). See also `LICENSE`.

@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { authErrorMessage, sendReset, signInEmail, signInGoogle, signUpEmail } from '../services/auth';
 import { GROUP_NAME, IDLE_FLAG } from '../config';
 import logo from '../assets/logo.png';
+import Credit from '../components/Credit';
 
 export default function AuthPage() {
   const { user, loading } = useAuth();
@@ -140,6 +141,7 @@ export default function AuthPage() {
               {mode === 'signin' ? 'Create an account' : 'Sign in'}
             </button>
           </p>
+          <Credit className="mt-4 text-center" />
         </div>
       </section>
     </div>

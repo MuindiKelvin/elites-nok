@@ -1,5 +1,11 @@
 export const GROUP_NAME = 'The Elites Group';
 
+// Copyright & credit. Shown in the app footer, the sign-in page, the verification/gate screens and every PDF footer.
+export const COPYRIGHT_YEAR = 2026;
+export const DEVELOPER = { name: 'MuindiKelvin', site: 'muindikelvin.github.io', url: 'https://muindikelvin.github.io' };
+export const COPYRIGHT_TEXT = `\u00A9 ${COPYRIGHT_YEAR} ${GROUP_NAME}. All rights reserved.`;
+export const CREDIT_TEXT = `Designed and developed by ${DEVELOPER.name} (${DEVELOPER.site})`;
+
 // IMPORTANT: maxEdits / maxDeletes must match the numbers in firestore.rules
 export const LIMITS = { maxEdits: 3, maxDeletes: 1 };
 

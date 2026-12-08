@@ -7,6 +7,7 @@ import { GROUP_NAME } from '../config';
 import { shortName } from '../utils/format';
 import Avatar from './Avatar';
 import VerifiedBadge from './VerifiedBadge';
+import Credit from './Credit';
 import logo from '../assets/logo.png';
 
 // Exactly ONE tab is active at a time. (NavLink matches by prefix, so "/admin" used to light up
@@ -82,7 +83,8 @@ export default function AppLayout() {
       </main>
 
       <footer className="text-center text-muted small py-3 border-top bg-white">
-        {GROUP_NAME} · Next of kin register · Information is confidential to the group officials.
+        <div>{GROUP_NAME} · Next of kin register · Information is confidential to the group officials.</div>
+        <Credit className="mt-1" />
       </footer>
     </div>
   );

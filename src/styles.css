@@ -224,3 +224,8 @@ body { -webkit-font-smoothing: antialiased; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Copyright / developer credit */
+.eg-credit { font-size: .78rem; line-height: 1.5; color: #6c757d; }
+.eg-credit a { color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.eg-credit a:hover { color: var(--eg-teal); }

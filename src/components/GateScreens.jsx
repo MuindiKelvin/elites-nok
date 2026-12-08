@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { authErrorMessage, logout, resendVerification, sendVerificationEmail, verificationSentAt } from '../services/auth';
 import { GROUP_NAME } from '../config';
 import logo from '../assets/logo.png';
+import Credit from './Credit';
 
 function GateCard({ icon, title, children }) {
   return (
@@ -15,6 +16,7 @@ function GateCard({ icon, title, children }) {
           <i className={`bi ${icon} display-5 text-primary`} />
           <h1 className="h4 mt-3">{title}</h1>
           {children}
+          <Credit className="mt-4" />
         </div>
       </div>
     </div>

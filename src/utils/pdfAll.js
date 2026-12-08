@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import { applyPlugin } from 'jspdf-autotable';
 
 applyPlugin(jsPDF); // adds doc.autoTable() and doc.lastAutoTable (safe to apply more than once)
-import { GROUP_NAME } from '../config';
+import { GROUP_NAME, COPYRIGHT_TEXT, CREDIT_TEXT } from '../config';
 import { DOC_TYPES, formatDateTime, formatIsoDate, formatLocation, isUnavailable, recordReference } from './format';
 import { clean } from './pdfText';
 import { drawSignatureBlock, signatureBlockHeight } from './pdfSignatures';
@@ -260,12 +260,14 @@ export function buildAllRecordsPdf(records, { logoDataUrl, signatures = {} } = {
     doc.setPage(i);
     doc.setDrawColor(200, 200, 200);
     doc.setLineWidth(0.2);
-    doc.line(M, H - 12, W - M, H - 12);
+    doc.line(M, H - 14, W - M, H - 14);
     doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(110, 117, 124);
-    doc.text(`${GROUP_NAME} - Confidential member register`, M, H - 7);
-    doc.text(`Page ${i} of ${pages}`, W - M, H - 7, { align: 'right' });
+    doc.text(`${GROUP_NAME} - Confidential member register`, M, H - 10);
+    doc.text(`Page ${i} of ${pages}`, W - M, H - 10, { align: 'right' });
+    doc.setFontSize(7);
+    doc.text(`${COPYRIGHT_TEXT} ${CREDIT_TEXT}`, M, H - 5);
   }
 
   addWatermark(doc); // last, so it covers every page

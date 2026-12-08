@@ -1,6 +1,8 @@
 {
   "name": "elites-next-of-kin",
   "private": true,
+  "author": "MuindiKelvin (https://muindikelvin.github.io)",
+  "license": "UNLICENSED",
   "version": "1.0.0",
   "type": "module",
   "scripts": {
