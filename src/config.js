@@ -10,7 +10,7 @@ export const CREDIT_TEXT = `Designed and developed by ${DEVELOPER.name} (${DEVEL
 export const LIMITS = { maxEdits: 3, maxDeletes: 1 };
 
 export const MAX_CHILDREN = 15;
-export const MEMBER_CAP = 22; // maximum number of members
+export const MEMBER_CAP = 25; // maximum number of members
 
 // Every paginated list (All records, Users, System logs) shows exactly this many rows per page.
 export const PAGE_SIZE = 10;

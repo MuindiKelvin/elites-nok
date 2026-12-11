@@ -13,6 +13,7 @@ import logo from '../assets/logo.png';
 // Exactly ONE tab is active at a time. (NavLink matches by prefix, so "/admin" used to light up
 // together with "/admin/users"; here every tab decides for itself from the full path.)
 function activeTab(pathname) {
+  if (pathname.startsWith('/constitution')) return 'constitution';
   if (pathname.startsWith('/admin/users')) return 'users';
   if (pathname.startsWith('/admin/logs')) return 'logs';
   if (pathname.startsWith('/admin')) return 'records'; // /admin and /admin/records/:uid/edit
@@ -41,6 +42,9 @@ export default function AppLayout() {
             <Nav className="me-auto">
               <Nav.Link as={Link} to="/" active={tab === 'mine'} aria-current={tab === 'mine' ? 'page' : undefined}>
                 <i className="bi bi-person-lines-fill me-1" /> My record
+              </Nav.Link>
+              <Nav.Link as={Link} to="/constitution" active={tab === 'constitution'} aria-current={tab === 'constitution' ? 'page' : undefined}>
+                <i className="bi bi-journal-bookmark me-1" /> Constitution
               </Nav.Link>
               {isAdmin && (
                 <Nav.Link as={Link} to="/admin" active={tab === 'records'} aria-current={tab === 'records' ? 'page' : undefined}>

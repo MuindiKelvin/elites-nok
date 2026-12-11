@@ -28,6 +28,7 @@ export const LOG_ACTIONS = {
   signature_save: { category: 'signature', label: 'Signature saved', icon: 'bi-pen', variant: 'info' },
   signature_remove: { category: 'signature', label: 'Signature removed', icon: 'bi-eraser', variant: 'warning' },
   pdf_download: { category: 'export', label: 'Own PDF downloaded', icon: 'bi-file-earmark-pdf', variant: 'secondary' },
+  constitution_download: { category: 'export', label: 'Constitution downloaded', icon: 'bi-journal-bookmark', variant: 'secondary' },
 
   // admin actions (rules only accept these from admins)
   admin_record_edit: { category: 'admin', label: 'Admin edited a record', icon: 'bi-pencil-square', variant: 'dark' },
@@ -55,7 +56,7 @@ export const logActionMeta = (action) =>
 const ABOUT_SCOPE = {
   account_created: 'Own account', sign_in: 'Own account', sign_out: 'Own account', idle_signout: 'Own account',
   record_create: 'Own record', record_reregister: 'Own record', record_edit: 'Own record', record_delete: 'Own record',
-  signature_save: 'Own signature', signature_remove: 'Own signature', pdf_download: 'Own record',
+  signature_save: 'Own signature', signature_remove: 'Own signature', pdf_download: 'Own record', constitution_download: 'Constitution',
   admin_secretary_signature_save: 'Secretary signature', admin_secretary_signature_remove: 'Secretary signature',
   admin_export_all_pdf: 'All member records', admin_export_users_csv: 'All users', logs_export: 'System logs',
 };

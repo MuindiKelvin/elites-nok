@@ -16,7 +16,7 @@ within a limited allowance. Members see only their own record; admins see everyt
 | Deletions per record | 1 | `LIMITS.maxDeletes` in `src/config.js` **and** `maxDeletes == 1` in `firestore.rules` |
 | Max children | 15 | `MAX_CHILDREN` in `src/config.js` **and** `size() <= 15` in `firestore.rules` |
 | Idle sign-out | 15 min | `IDLE_TIMEOUT_MS` in `src/config.js` |
-| Maximum members | 22 | `MEMBER_CAP` in `src/config.js` **and** `memberCap()` in `firestore.rules` (see *Member limit* below) |
+| Maximum members | 25 | `MEMBER_CAP` in `src/config.js` **and** `memberCap()` in `firestore.rules` (see *Member limit* below) |
 | Rows per page (all lists) | 10 | `PAGE_SIZE` in `src/config.js` |
 
 * One record per member (document id = member's Firebase UID). One wife only.
@@ -50,10 +50,10 @@ within a limited allowance. Members see only their own record; admins see everyt
   unaffected.
 * The limits and admin powers are enforced by `firestore.rules` (server side), not just by the UI.
 
-## Member limit (22)
+## Member limit (25)
 
 The limit is enforced server side. A member is someone who has a next of kin record; the figure on the admin **All records**
-page ("Registered x / 22") counts the same thing, including members who deleted their record (their place is kept, and
+page ("Registered x / 25") counts the same thing, including members who deleted their record (their place is kept, and
 registering again does not use a second one).
 
 * Rules cannot count documents, so `counters/members` (`{ count, updatedAt }`) holds the number of records. A member's **first**
@@ -63,7 +63,7 @@ registering again does not use a second one).
 * When all places are taken a new member sees "Registration is closed" instead of the form. Members who already have a record
   are not affected.
 * An admin who permanently deletes a record, or removes a user, gives the place back (the counter goes down in the same transaction).
-* The 22 limit applies to anyone who registers, admins included. Signing in or creating a login is not blocked (Firebase
+* The 25 limit applies to anyone who registers, admins included. Signing in or creating a login is not blocked (Firebase
   Authentication cannot be stopped from rules); a person over the limit simply cannot register a record.
 * **First deploy:** run `firebase deploy --only firestore:rules`, then sign in once as an admin. That creates the counter from
   the real number of records (an admin signing in, or opening **All records**, re-syncs it every time). Until then members see

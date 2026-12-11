@@ -429,7 +429,7 @@ test('every paginated screen uses the fixed size; no rows-per-page picker or cus
   assert.ok(!/Rows per page|setSize|PAGE_SIZES/.test(read('../src/components/Pager.jsx')), 'Pager has no size picker');
   assert.ok(!/initialSize|setSize/.test(read('../src/hooks/usePagination.js')), 'hook has no size state');
 });
-test('maximum members is 22', () => assert.equal(MEMBER_CAP, 22));
+test('maximum members is 25', () => assert.equal(MEMBER_CAP, 25));
 test('All records, Users and System logs are card lists (no table), still paged 10 at a time', () => {
   const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
   for (const f of ['../src/pages/AdminDashboard.jsx', '../src/pages/AdminUsers.jsx', '../src/pages/SystemLogs.jsx']) {

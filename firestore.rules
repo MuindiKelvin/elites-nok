@@ -41,7 +41,7 @@ service cloud.firestore {
     // Maximum number of members (people who have a next of kin record). Keep identical to MEMBER_CAP in src/config.js.
     // Rules cannot count documents, so the number of records is kept in counters/members (see the bottom of this file).
     function memberCap() {
-      return 22;
+      return 25;
     }
 
     // ---------- user profiles (document id = the user's UID; the email is the username) ----------
@@ -105,7 +105,7 @@ service cloud.firestore {
           && d.action in [
                'account_created', 'sign_in', 'sign_out', 'idle_signout',
                'record_create', 'record_reregister', 'record_edit', 'record_delete',
-               'signature_save', 'signature_remove', 'pdf_download',
+               'signature_save', 'signature_remove', 'pdf_download', 'constitution_download',
                'admin_record_edit', 'admin_grant_edit', 'admin_grant_delete', 'admin_record_delete',
                'admin_user_suspend', 'admin_user_reactivate', 'admin_user_remove',
                'admin_secretary_signature_save', 'admin_secretary_signature_remove',
