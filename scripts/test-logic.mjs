@@ -42,8 +42,16 @@ test('phone must be +254 followed by 9 digits', () => {
   for (const bad of ['0704230589', '254704230589', '704230589', '+254 0704 230 589', '+254 704 230 58', '+254 704 230 5890', '+254212345678', '+255704230589']) {
     assert.equal(normalizePhone(bad), null, bad);
   }
-  assert.equal(cleanPhoneInput('+254 704 230 589123'), '+254 704 230 589');
-  assert.equal(cleanPhoneInput('+254-704abc'), '+254704');
+  for (const typed of ['0712345678', '712345678', '254712345678', '+254 712 345 678', '+2540712345678', '0712 345 678999']) {
+    assert.equal(cleanPhoneInput(typed), '+254712345678', typed);
+  }
+  assert.equal(cleanPhoneInput('0112345678'), '+254112345678');
+  assert.equal(cleanPhoneInput('0'), '0');
+  assert.equal(cleanPhoneInput('07'), '+2547');
+  assert.equal(cleanPhoneInput('+25'), '+25'); // deleting is not undone
+  assert.equal(cleanPhoneInput(''), '');
+  // typing one key at a time
+  assert.equal([...'0712345678'].reduce((v, k) => cleanPhoneInput(v + k), ''), '+254712345678');
 });
 test('ID must be 7-8 digits', () => {
   const f = validForm(); f.member.idNumber = '123456';

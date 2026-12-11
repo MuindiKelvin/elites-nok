@@ -28,8 +28,8 @@ export const emptyForm = () => ({
   children: [],
 });
 
-export const PHONE_EXAMPLE = '+254 704 230 589';
-export const PHONE_ERROR = `Start with +254 followed by 9 digits, e.g. ${PHONE_EXAMPLE}.`;
+export const PHONE_EXAMPLE = '+254 712 345 678';
+export const PHONE_ERROR = `Enter 9 digits after +254, starting with 7 or 1, e.g. ${PHONE_EXAMPLE}.`;
 
 /**
  * Accepts only +254 followed by 9 digits starting with 7 or 1 (spaces allowed).
@@ -40,19 +40,21 @@ export function normalizePhone(raw) {
   return /^\+254[17]\d{8}$/.test(s) ? s : null;
 }
 
-/** Cleans a phone field while typing: digits, spaces and a leading + only, never more than 12 digits (254 + 9). */
+/**
+ * Formats a phone field while typing: adds +254 automatically (07..., 01..., 7..., 1..., 254...),
+ * keeps digits only and never allows more than 9 digits after +254.
+ */
 export function cleanPhoneInput(raw) {
-  const s = String(raw || '').replace(/[^\d+\s]/g, '').trimStart().replace(/(?!^)\+/g, '');
-  let count = 0;
-  let out = '';
-  for (const ch of s) {
-    if (/\d/.test(ch)) {
-      if (count === 12) break;
-      count += 1;
-    }
-    out += ch;
+  const text = String(raw || '');
+  const plus = text.trimStart().startsWith('+');
+  let d = text.replace(/\D/g, '');
+  if (!plus) {
+    if (/^0[17]/.test(d)) d = `254${d.slice(1)}`;
+    else if (/^[17]/.test(d)) d = `254${d}`;
+    else if (!d.startsWith('254')) return d.slice(0, 10); // e.g. a lone "0": wait for the next digit
   }
-  return out;
+  d = d.replace(/^2540/, '254').slice(0, 12);
+  return plus || d.startsWith('254') ? `+${d}` : d;
 }
 
 const wordCount = (s) => s.trim().split(/\s+/).filter(Boolean).length;
