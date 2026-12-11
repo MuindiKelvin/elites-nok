@@ -28,13 +28,31 @@ export const emptyForm = () => ({
   children: [],
 });
 
-/** Normalise a Kenyan mobile number to +254XXXXXXXXX, or return null if invalid. */
+export const PHONE_EXAMPLE = '+254 704 230 589';
+export const PHONE_ERROR = `Start with +254 followed by 9 digits, e.g. ${PHONE_EXAMPLE}.`;
+
+/**
+ * Accepts only +254 followed by 9 digits starting with 7 or 1 (spaces allowed).
+ * Returns it as +254XXXXXXXXX, or null if invalid.
+ */
 export function normalizePhone(raw) {
-  const s = String(raw || '').replace(/[\s\-()]/g, '');
-  if (/^\+254[17]\d{8}$/.test(s)) return s;
-  if (/^254[17]\d{8}$/.test(s)) return `+${s}`;
-  if (/^0[17]\d{8}$/.test(s)) return `+254${s.slice(1)}`;
-  return null;
+  const s = String(raw || '').replace(/\s/g, '');
+  return /^\+254[17]\d{8}$/.test(s) ? s : null;
+}
+
+/** Cleans a phone field while typing: digits, spaces and a leading + only, never more than 12 digits (254 + 9). */
+export function cleanPhoneInput(raw) {
+  const s = String(raw || '').replace(/[^\d+\s]/g, '').trimStart().replace(/(?!^)\+/g, '');
+  let count = 0;
+  let out = '';
+  for (const ch of s) {
+    if (/\d/.test(ch)) {
+      if (count === 12) break;
+      count += 1;
+    }
+    out += ch;
+  }
+  return out;
 }
 
 const wordCount = (s) => s.trim().split(/\s+/).filter(Boolean).length;
@@ -128,7 +146,7 @@ export function validateForm(f, today = new Date()) {
   put('member.fullName', checkName(f.member.fullName, 'Your full name'));
   put('member.idNumber', checkNationalId(f.member.idNumber, 'Your ID number'));
   if (!f.member.phone.trim()) put('member.phone', 'Your phone number is required.');
-  else if (!normalizePhone(f.member.phone)) put('member.phone', 'Enter a valid Kenyan number, e.g. 0712 345 678.');
+  else if (!normalizePhone(f.member.phone)) put('member.phone', PHONE_ERROR);
 
   // Parents
   for (const key of ['father', 'mother']) {
@@ -141,7 +159,7 @@ export function validateForm(f, today = new Date()) {
     for (const [k, msg] of Object.entries(checkLocation(p.location, p.status === 'alive'))) {
       put(`${key}.location.${k}`, msg);
     }
-    if (p.phone.trim() && !normalizePhone(p.phone)) put(`${key}.phone`, 'Enter a valid Kenyan number or leave blank.');
+    if (p.phone.trim() && !normalizePhone(p.phone)) put(`${key}.phone`, PHONE_ERROR);
   }
 
   // Wife (only one)
@@ -152,7 +170,7 @@ export function validateForm(f, today = new Date()) {
     if (!e['wife.idNumber'] && !e['member.idNumber'] && w.idNumber.trim() === f.member.idNumber.trim()) {
       put('wife.idNumber', 'This is the same as your own ID number.');
     }
-    if (w.phone.trim() && !normalizePhone(w.phone)) put('wife.phone', 'Enter a valid Kenyan number or leave blank.');
+    if (w.phone.trim() && !normalizePhone(w.phone)) put('wife.phone', PHONE_ERROR);
     for (const [k, msg] of Object.entries(checkLocation(w.location, true))) put(`wife.location.${k}`, msg);
   }
 

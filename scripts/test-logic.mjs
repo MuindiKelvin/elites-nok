@@ -1,7 +1,7 @@
 // Run with: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildPayload, checkDocNo, checkNationalId, emptyForm, normalizePhone, validateForm, recordToForm } from '../src/utils/validators.js';
+import { buildPayload, checkDocNo, checkNationalId, emptyForm, normalizePhone, cleanPhoneInput, validateForm, recordToForm } from '../src/utils/validators.js';
 import { buildRecordPdf, recordFileName } from '../src/utils/pdf.js';
 import { buildAllRecordsPdf } from '../src/utils/pdfAll.js';
 import { formatLocation, formatIsoDate, allRecordsFileName, shortName } from '../src/utils/format.js';
@@ -17,7 +17,7 @@ const test = (name, fn) => { fn(); passed += 1; console.log('  ok -', name); };
 
 const validForm = () => {
   const f = emptyForm();
-  f.member = { fullName: 'Kelvin Muindi', idNumber: '31842957', phone: '0712 345 678' };
+  f.member = { fullName: 'Kelvin Muindi', idNumber: '31842957', phone: '+254 712 345 678' };
   f.father = { name: 'Joseph Muindi', status: 'alive', location: { county: 'Kitui', area: 'Mwingi' }, phone: '' };
   f.mother = { name: "Mary Mwende N'duku", status: 'deceased', location: { county: '', area: '' }, phone: '' };
   f.hasWife = true;
@@ -36,13 +36,14 @@ test('empty form reports required fields', () => {
   for (const k of ['member.fullName', 'member.idNumber', 'member.phone', 'father.name', 'mother.name', 'father.location.county', 'father.location.area']) assert.ok(e[k], k);
   assert.equal(e.wife, undefined);
 });
-test('phone normalisation', () => {
-  assert.equal(normalizePhone('0712345678'), '+254712345678');
-  assert.equal(normalizePhone('0112 345 678'), '+254112345678');
-  assert.equal(normalizePhone('254712345678'), '+254712345678');
-  assert.equal(normalizePhone('+254712345678'), '+254712345678');
-  assert.equal(normalizePhone('0212345678'), null);
-  assert.equal(normalizePhone('07123'), null);
+test('phone must be +254 followed by 9 digits', () => {
+  assert.equal(normalizePhone('+254 704 230 589'), '+254704230589');
+  assert.equal(normalizePhone('+254112345678'), '+254112345678');
+  for (const bad of ['0704230589', '254704230589', '704230589', '+254 0704 230 589', '+254 704 230 58', '+254 704 230 5890', '+254212345678', '+255704230589']) {
+    assert.equal(normalizePhone(bad), null, bad);
+  }
+  assert.equal(cleanPhoneInput('+254 704 230 589123'), '+254 704 230 589');
+  assert.equal(cleanPhoneInput('+254-704abc'), '+254704');
 });
 test('ID must be 7-8 digits', () => {
   const f = validForm(); f.member.idNumber = '123456';

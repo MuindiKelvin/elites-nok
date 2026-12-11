@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { friendlyError, getRecord, saveRecord } from '../services/records';
 import { getMemberSignature } from '../services/signatures';
 import { CAP_FULL_MESSAGE, getMemberCount, isFull } from '../services/members';
-import { DOC_NO_MAX_LENGTH, buildPayload, emptyChild, emptyForm, emptyParent, recordToForm, validateForm } from '../utils/validators';
+import { DOC_NO_MAX_LENGTH, buildPayload, emptyChild, emptyForm, emptyParent, recordToForm, validateForm, PHONE_ERROR, PHONE_EXAMPLE, cleanPhoneInput, normalizePhone } from '../utils/validators';
 import { memberName } from '../utils/format';
 import { MAX_CHILDREN } from '../config';
 import { PageSpinner } from '../components/Guards';
@@ -96,6 +96,12 @@ export default function RecordForm({ admin = false }) {
   };
   const on = (path) => (e) => setVal(path, e.target.value);
   const onDigits = (path, max) => (e) => setVal(path, digits(e.target.value, max));
+  const onPhone = (path) => (e) => setVal(path, cleanPhoneInput(e.target.value));
+  // Show a wrong number as soon as the user leaves the field (an empty required field is reported on save).
+  const checkPhone = (path) => (e) => {
+    const v = e.target.value.trim();
+    if (v && !normalizePhone(v)) setErrors((prev) => ({ ...prev, [path]: PHONE_ERROR }));
+  };
   const setLocation = (path) => (loc) => {
     setForm((f) => setIn(f, path, loc));
     clearErrors((k) => k.startsWith(`${path}.`));
@@ -204,7 +210,7 @@ export default function RecordForm({ admin = false }) {
                 </div>
               </Col>
             ) : (
-              <Col md={3}><TextField label="Phone (optional)" inputMode="tel" value={p.phone} error={err(`${key}.phone`)} maxLength={16} placeholder="0712 345 678" onChange={on(`${key}.phone`)} /></Col>
+              <Col md={3}><TextField label="Phone (optional)" inputMode="tel" value={p.phone} error={err(`${key}.phone`)} maxLength={20} placeholder={PHONE_EXAMPLE} onChange={onPhone(`${key}.phone`)} onBlur={checkPhone(`${key}.phone`)} /></Col>
             )}
           </Row>
           {!unavailable && (
@@ -241,7 +247,7 @@ export default function RecordForm({ admin = false }) {
           <Row className="g-3">
             <Col md={5}><TextField label="Full name" required value={form.member.fullName} error={err('member.fullName')} maxLength={80} autoComplete="name" onChange={on('member.fullName')} /></Col>
             <Col md={3}><TextField label="National ID no." required inputMode="numeric" value={form.member.idNumber} error={err('member.idNumber')} hint="7 or 8 digits, as printed on the ID card" onChange={onDigits('member.idNumber', 8)} /></Col>
-            <Col md={4}><TextField label="Phone" required inputMode="tel" value={form.member.phone} error={err('member.phone')} maxLength={16} placeholder="0712 345 678" autoComplete="tel" onChange={on('member.phone')} /></Col>
+            <Col md={4}><TextField label="Phone" required inputMode="tel" value={form.member.phone} error={err('member.phone')} maxLength={20} placeholder={PHONE_EXAMPLE} autoComplete="tel" onChange={onPhone('member.phone')} onBlur={checkPhone('member.phone')} /></Col>
           </Row>
         </Card.Body>
       </Card>
@@ -260,7 +266,7 @@ export default function RecordForm({ admin = false }) {
             <Row className="g-3 mb-3">
               <Col md={5}><TextField label="Full name" required value={form.wife.fullName} error={err('wife.fullName')} maxLength={80} onChange={on('wife.fullName')} /></Col>
               <Col md={3}><TextField label="National ID no." required inputMode="numeric" value={form.wife.idNumber} error={err('wife.idNumber')} hint="7 or 8 digits, as printed on the ID card" onChange={onDigits('wife.idNumber', 8)} /></Col>
-              <Col md={4}><TextField label="Phone (optional)" inputMode="tel" value={form.wife.phone} error={err('wife.phone')} maxLength={16} placeholder="0712 345 678" onChange={on('wife.phone')} /></Col>
+              <Col md={4}><TextField label="Phone (optional)" inputMode="tel" value={form.wife.phone} error={err('wife.phone')} maxLength={20} placeholder={PHONE_EXAMPLE} onChange={onPhone('wife.phone')} onBlur={checkPhone('wife.phone')} /></Col>
             </Row>
             <LocationFields required value={form.wife.location} errors={locErrors('wife.location')} onChange={setLocation('wife.location')} />
           </Card.Body>
